@@ -1,0 +1,124 @@
+import React, { useState, useEffect } from 'react';
+import { Sidebar } from './Sidebar';
+import { Header } from './Header';
+import { NotificationDrawer } from '../common/NotificationDrawer';
+import type { PageId } from '../../types';
+
+// Pages
+import { OverviewPage } from '../../pages/OverviewPage';
+import { SecurityEventsPage } from '../../pages/SecurityEventsPage';
+import { ThreatDetectionPage } from '../../pages/ThreatDetectionPage';
+import { ThreatIntelligencePage } from '../../pages/ThreatIntelligencePage';
+import { IncidentsPage } from '../../pages/IncidentsPage';
+import { AIAssistantPage } from '../../pages/AIAssistantPage';
+import { AlertsPage } from '../../pages/AlertsPage';
+import { ReportsPage } from '../../pages/ReportsPage';
+import { AuditLogsPage } from '../../pages/AuditLogsPage';
+import { TeamAccessPage } from '../../pages/TeamAccessPage';
+import { IntegrationsPage } from '../../pages/IntegrationsPage';
+import { SettingsPage } from '../../pages/SettingsPage';
+
+export const AppShell: React.FC = () => {
+  const [activePage, setActivePage] = useState<PageId>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Global keyboard shortcut: Ctrl+K or Cmd+K
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        const searchInput = document.querySelector('.header-search input') as HTMLInputElement;
+        if (searchInput) searchInput.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const renderActivePage = () => {
+    switch (activePage) {
+      case 'overview':
+        return <OverviewPage onNavigate={setActivePage} />;
+      case 'events':
+        return <SecurityEventsPage />;
+      case 'detection':
+        return <ThreatDetectionPage />;
+      case 'intelligence':
+        return <ThreatIntelligencePage />;
+      case 'incidents':
+        return <IncidentsPage />;
+      case 'assistant':
+        return <AIAssistantPage />;
+      case 'alerts':
+        return <AlertsPage />;
+      case 'reports':
+        return <ReportsPage />;
+      case 'audit':
+        return <AuditLogsPage />;
+      case 'team':
+        return <TeamAccessPage />;
+      case 'integrations':
+        return <IntegrationsPage />;
+      case 'settings':
+        return <SettingsPage />;
+      default:
+        return <OverviewPage onNavigate={setActivePage} />;
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-secondary)' }}>
+      {/* Sidebar Navigation */}
+      <Sidebar
+        activePage={activePage}
+        onSelectPage={setActivePage}
+        isOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
+      />
+
+      {/* Main Content Area */}
+      <div
+        style={{
+          flex: 1,
+          marginLeft: 'var(--sidebar-width)',
+          display: 'flex',
+          flexDirection: 'column',
+          minWidth: 0,
+          transition: 'margin-left 200ms ease',
+        }}
+        className="app-main-wrapper"
+      >
+        {/* Sticky Header */}
+        <Header
+          activePage={activePage}
+          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          onOpenNotifications={() => setNotificationsOpen(true)}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+        />
+
+        {/* Content Body */}
+        <main
+          style={{
+            flex: 1,
+            padding: '1.5rem',
+            maxWidth: '1600px',
+            width: '100%',
+            margin: '0 auto',
+          }}
+        >
+          {renderActivePage()}
+        </main>
+      </div>
+
+      {/* Slide-over Notifications Drawer */}
+      <NotificationDrawer
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        onNavigate={setActivePage}
+      />
+    </div>
+  );
+};

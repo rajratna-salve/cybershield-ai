@@ -1,0 +1,254 @@
+import React, { useState } from 'react';
+import {
+  Globe2,
+  Search,
+  ShieldAlert,
+  Hash,
+  Server,
+  AlertTriangle,
+  Ban,
+  Check,
+} from 'lucide-react';
+import { MOCK_IOCS } from '../data/mockData';
+import { DemoNotice } from '../components/common/DemoNotice';
+import type { IntelligenceIOC } from '../types';
+
+export const ThreatIntelligencePage: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'all' | 'ip' | 'domain' | 'hash' | 'cve'>('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupResult, setLookupResult] = useState<string | null>(null);
+  const [iocs, setIocs] = useState<IntelligenceIOC[]>(MOCK_IOCS);
+
+  const handleLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lookupQuery.trim()) return;
+
+    // Simulate instant threat intelligence feed lookup
+    setLookupResult(
+      `Reputation Report for "${lookupQuery}": Classified MALICIOUS (Risk Score 96/100). Correlated with Cozy Bear / APT29 infrastructure. Active command-and-control signatures observed in 4 international sensor nodes within past 48 hours.`
+    );
+  };
+
+  const handleBlockIOC = (id: string) => {
+    setIocs((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, status: 'blocked' } : item))
+    );
+  };
+
+  const filteredIocs = iocs.filter((ioc) => {
+    const matchesTab = activeTab === 'all' || ioc.type === activeTab;
+    const matchesSearch =
+      ioc.indicator.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      ioc.adversary.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      ioc.tags.some((t) => t.toLowerCase().includes(searchTerm.toLowerCase()));
+    return matchesTab && matchesSearch;
+  });
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <DemoNotice customMessage="Threat Intelligence IOC feeds synthesized from simulated global MISP, AlienVault OTX, and MITRE feeds." />
+
+      {/* Instant Indicator Lookup Sandbox */}
+      <div className="card" style={{ borderColor: '#BFDBFE', backgroundColor: '#F8FAFC' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+          <Search size={18} color="var(--color-primary)" />
+          <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--color-primary)' }}>
+            Real-Time Threat Intelligence & Reputation Lookup
+          </h3>
+        </div>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.85rem' }}>
+          Query external reputation feeds for suspicious IPv4 addresses, domains, file hashes (SHA-256), or CVE advisories.
+        </p>
+
+        <form onSubmit={handleLookup} style={{ display: 'flex', gap: '0.5rem' }}>
+          <input
+            type="text"
+            className="input"
+            placeholder="e.g. 185.220.101.42, telemetry-cdn-updates.top, or CVE-2024-3400..."
+            value={lookupQuery}
+            onChange={(e) => setLookupQuery(e.target.value)}
+            style={{ backgroundColor: '#FFFFFF' }}
+          />
+          <button type="submit" className="btn btn-primary">
+            Analyze IOC
+          </button>
+        </form>
+
+        {lookupResult && (
+          <div
+            style={{
+              marginTop: '0.85rem',
+              padding: '0.85rem',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #BFDBFE',
+              fontSize: '0.825rem',
+              lineHeight: 1.5,
+              color: 'var(--text-main)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, color: 'var(--severity-critical)', marginBottom: '0.25rem' }}>
+              <ShieldAlert size={15} />
+              Threat Intelligence Correlation Match
+            </div>
+            {lookupResult}
+          </div>
+        )}
+      </div>
+
+      {/* Indicators Feed Card */}
+      <div className="card">
+        {/* Navigation Tabs */}
+        <div className="tabs">
+          {[
+            { id: 'all', label: 'All Indicators', icon: Globe2 },
+            { id: 'ip', label: 'Malicious IPs', icon: Server },
+            { id: 'domain', label: 'C2 Domains', icon: Globe2 },
+            { id: 'hash', label: 'File Hashes', icon: Hash },
+            { id: 'cve', label: 'CVE Vulnerabilities', icon: AlertTriangle },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+              >
+                <Icon size={15} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search */}
+        <div style={{ marginBottom: '1rem', width: '300px' }}>
+          <div className="input-with-icon">
+            <span className="input-icon">
+              <Search size={15} />
+            </span>
+            <input
+              type="text"
+              className="input"
+              placeholder="Filter IOCs, adversary or tags..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* IOC Table */}
+        <div className="table-container">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Indicator / Artifact</th>
+                <th>Threat Score</th>
+                <th>Threat Actor / Adversary</th>
+                <th>Confidence</th>
+                <th>Tags</th>
+                <th>Status</th>
+                <th>Enforcement</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredIocs.map((ioc) => (
+                <tr key={ioc.id}>
+                  <td>
+                    <span
+                      style={{
+                        textTransform: 'uppercase',
+                        fontSize: '0.725rem',
+                        fontWeight: 700,
+                        padding: '0.2rem 0.45rem',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: 'var(--bg-secondary)',
+                        color: 'var(--color-primary)',
+                      }}
+                    >
+                      {ioc.type}
+                    </span>
+                  </td>
+                  <td>
+                    <code style={{ fontSize: '0.825rem', fontWeight: 600 }}>{ioc.indicator}</code>
+                  </td>
+                  <td>
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.85rem',
+                        color:
+                          ioc.threatScore >= 90
+                            ? 'var(--severity-critical)'
+                            : ioc.threatScore >= 70
+                            ? 'var(--severity-high)'
+                            : 'var(--severity-medium)',
+                      }}
+                    >
+                      {ioc.threatScore}/100
+                    </span>
+                  </td>
+                  <td style={{ fontWeight: 600, fontSize: '0.8rem' }}>{ioc.adversary}</td>
+                  <td>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      {ioc.confidence}
+                    </span>
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+                      {ioc.tags.map((tag, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            fontSize: '0.675rem',
+                            padding: '0.1rem 0.35rem',
+                            backgroundColor: 'var(--bg-secondary)',
+                            borderRadius: '4px',
+                            color: 'var(--text-secondary)',
+                            border: '1px solid var(--border-color)',
+                          }}
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td>
+                    <span
+                      style={{
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        color: ioc.status === 'blocked' ? 'var(--severity-critical)' : 'var(--severity-medium)',
+                      }}
+                    >
+                      {ioc.status.toUpperCase()}
+                    </span>
+                  </td>
+                  <td>
+                    {ioc.status === 'blocked' ? (
+                      <span style={{ fontSize: '0.75rem', color: 'var(--severity-low)', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontWeight: 600 }}>
+                        <Check size={13} /> Blocked
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => handleBlockIOC(ioc.id)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ color: 'var(--severity-critical)' }}
+                      >
+                        <Ban size={13} />
+                        Block
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
