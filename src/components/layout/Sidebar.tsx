@@ -367,7 +367,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               border: '1px solid var(--color-primary-border)',
             }}
           >
-            ER
+            R
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <span
@@ -380,7 +380,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 overflow: 'hidden',
               }}
             >
-              Elena Rostova
+              Rajratna
             </span>
             <span
               style={{
@@ -389,7 +389,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 whiteSpace: 'nowrap',
               }}
             >
-              SOC Analyst L2 (Demo)
+              Project Owner
             </span>
           </div>
         </div>

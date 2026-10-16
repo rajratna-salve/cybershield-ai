@@ -277,7 +277,7 @@ export const AIAssistantPage: React.FC = () => {
                     border: '1px solid #BFDBFE',
                   }}
                 >
-                  ER
+                  R
                 </div>
               )}
             </div>

@@ -272,14 +272,14 @@ export const Header: React.FC<HeaderProps> = ({
                 border: '1px solid #BFDBFE',
               }}
             >
-              ER
+              R
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }} className="header-user-text">
               <span style={{ fontSize: '0.775rem', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.2 }}>
-                Elena Rostova
+                Rajratna
               </span>
               <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
-                analyst@cybershield.local
+                Project Owner
               </span>
             </div>
             <ChevronDown size={14} color="var(--text-secondary)" />
@@ -301,9 +301,9 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setProfileDropdownOpen(false)}
             >
               <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--border-color)', marginBottom: '0.35rem' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Local Preview Session</div>
+                <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Rajratna</div>
                 <div style={{ fontSize: '0.725rem', color: 'var(--text-secondary)' }}>
-                  Role: Tier 2 SOC Analyst (Demo)
+                  Role: Project Owner
                 </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
