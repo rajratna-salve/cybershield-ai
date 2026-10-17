@@ -46,7 +46,7 @@ import type { PageId, SecurityEvent, DetectionRule, Incident } from '../types';
 import type { HealthApiResponse } from '../types/api';
 
 interface OverviewPageProps {
-  onNavigate: (page: PageId) => void;
+  onNavigate: (page: PageId, options?: { statusFilter?: string; incidentId?: string }) => void;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
@@ -180,44 +180,209 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
       {/* Main Dashboard Content */}
       {!isLoading && !error && (
         <>
-          {/* 4 Metric Cards */}
+          {/* 4 Interactive Metric Cards */}
           <div className="grid-4">
             <MetricCard
               title="Total Security Events"
               value={totalEventCount.toLocaleString()}
-              subtitle="Indexed in SQLite database"
+              subtitle="View all telemetry logs →"
               icon={Activity}
               badgeText="Live API"
               trend={{ value: `${totalEventCount} logged`, isPositive: true, direction: 'up' }}
               accentColor="var(--color-primary)"
+              onClick={() => onNavigate('events')}
             />
             <MetricCard
               title="Active Detection Rules"
               value={activeRulesCount.toString()}
-              subtitle="Enforcing deterministic logic"
+              subtitle="Manage rule catalog →"
               icon={Crosshair}
               badgeText="Rules Engine"
               trend={{ value: `${detectionRules.length} total`, isPositive: true, direction: 'up' }}
               accentColor="var(--severity-high)"
+              onClick={() => onNavigate('detection')}
             />
             <MetricCard
               title="Open Incidents"
               value={openIncidentsCount.toString()}
-              subtitle="Active investigation queue"
+              subtitle="Filter active triage queue →"
               icon={AlertTriangle}
               badgeText="SOC Queue"
               trend={{ value: `${openIncidentsCount} pending`, isPositive: false, direction: 'up' }}
               accentColor="var(--severity-critical)"
+              onClick={() => onNavigate('incidents', { statusFilter: 'investigating' })}
             />
             <MetricCard
               title="Resolved Incidents"
               value={resolvedIncidentsCount.toString()}
-              subtitle="Closed cases in database"
+              subtitle="View closed cases →"
               icon={CheckCircle}
               badgeText="Database"
               trend={{ value: '100% audited', isPositive: true, direction: 'up' }}
               accentColor="var(--severity-low)"
+              onClick={() => onNavigate('incidents', { statusFilter: 'resolved' })}
             />
+          </div>
+
+          {/* Incident Triage Lifecycle Pipeline */}
+          <div className="card" style={{ padding: '1.25rem' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                marginBottom: '1rem',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <AlertTriangle size={18} color="var(--color-primary)" />
+                  <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-main)' }}>
+                    Incident Triage Lifecycle Pipeline
+                  </span>
+                  <span
+                    className="badge badge-neutral"
+                    style={{ fontSize: '0.7rem', padding: '0.1rem 0.5rem' }}
+                  >
+                    {incidents.length} Total Records
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.775rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
+                  Real-time operational distribution across containment and resolution workflow stages
+                </div>
+              </div>
+              <button
+                onClick={() => onNavigate('incidents')}
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.775rem' }}
+              >
+                <span>Open Full Incident Queue</span>
+                <ArrowRight size={13} />
+              </button>
+            </div>
+
+            {/* Pipeline Stage Cards */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: '0.75rem',
+              }}
+            >
+              {[
+                {
+                  id: 'new',
+                  label: 'New Queue',
+                  count: incidentStats['new'] || 0,
+                  color: '#DC2626',
+                  bgColor: '#FEF2F2',
+                  borderColor: '#FECACA',
+                  desc: 'Awaiting analyst triage',
+                },
+                {
+                  id: 'investigating',
+                  label: 'Investigating',
+                  count: incidentStats['investigating'] || 0,
+                  color: '#2563EB',
+                  bgColor: '#EFF6FF',
+                  borderColor: '#BFDBFE',
+                  desc: 'Forensics in progress',
+                },
+                {
+                  id: 'contained',
+                  label: 'Contained',
+                  count: incidentStats['contained'] || 0,
+                  color: '#7C3AED',
+                  bgColor: '#F5F3FF',
+                  borderColor: '#DDD6FE',
+                  desc: 'Threat perimeter isolated',
+                },
+                {
+                  id: 'resolved',
+                  label: 'Resolved',
+                  count: incidentStats['resolved'] || 0,
+                  color: '#16A34A',
+                  bgColor: '#F0FDF4',
+                  borderColor: '#BBF7D0',
+                  desc: 'Remediated & verified',
+                },
+                {
+                  id: 'false_positive',
+                  label: 'False Positive',
+                  count: (incidentStats['false_positive'] || incidentStats['false-positive'] || 0),
+                  color: '#64748B',
+                  bgColor: '#F8FAFC',
+                  borderColor: '#E2E8F0',
+                  desc: 'Audited & dismissed',
+                },
+              ].map((stage) => {
+                const total = incidents.length || 1;
+                const pct = Math.round((stage.count / total) * 100);
+                return (
+                  <div
+                    key={stage.id}
+                    onClick={() => onNavigate('incidents', { statusFilter: stage.id })}
+                    style={{
+                      padding: '0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: stage.bgColor,
+                      border: `1px solid ${stage.borderColor}`,
+                      cursor: 'pointer',
+                      transition: 'all var(--transition-fast)',
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onNavigate('incidents', { statusFilter: stage.id });
+                      }
+                    }}
+                    title={`Filter incidents by ${stage.label}`}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: stage.color }}>
+                        {stage.label}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '1.25rem',
+                          fontWeight: 800,
+                          fontFamily: 'var(--font-display)',
+                          color: stage.color,
+                        }}
+                      >
+                        {stage.count}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      {stage.desc}
+                    </div>
+                    <div
+                      style={{
+                        height: '4px',
+                        width: '100%',
+                        backgroundColor: 'rgba(0,0,0,0.06)',
+                        borderRadius: '2px',
+                        marginTop: '0.5rem',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '100%',
+                          width: `${pct}%`,
+                          backgroundColor: stage.color,
+                          borderRadius: '2px',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Row 2: Charts (Event Ingestion Trend & Severity Distribution) */}
@@ -591,9 +756,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                {incidents.slice(0, 3).map((inc) => (
+                {incidents.slice(0, 4).map((inc) => (
                   <div
                     key={inc.id}
+                    onClick={() => onNavigate('incidents', { incidentId: inc.id })}
                     style={{
                       padding: '0.85rem',
                       borderRadius: 'var(--radius-md)',
@@ -602,7 +768,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.45rem',
+                      cursor: 'pointer',
+                      transition: 'all var(--transition-fast)',
                     }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onNavigate('incidents', { incidentId: inc.id });
+                      }
+                    }}
+                    title={`Open incident ${inc.id} in Incident Response`}
                   >
                     <div
                       style={{
@@ -617,6 +794,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                             fontFamily: 'var(--font-mono)',
                             fontWeight: 700,
                             fontSize: '0.775rem',
+                            color: 'var(--color-primary)',
                           }}
                         >
                           {inc.id}
@@ -630,10 +808,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                           padding: '0.15rem 0.45rem',
                           borderRadius: 'var(--radius-sm)',
                           backgroundColor:
-                            inc.status === 'investigating' ? '#EFF6FF' : '#FEF3C7',
+                            inc.status === 'investigating'
+                              ? '#EFF6FF'
+                              : inc.status === 'contained'
+                              ? '#F5F3FF'
+                              : inc.status === 'resolved'
+                              ? '#F0FDF4'
+                              : '#FEF3C7',
                           color:
                             inc.status === 'investigating'
                               ? 'var(--color-primary)'
+                              : inc.status === 'contained'
+                              ? '#7C3AED'
+                              : inc.status === 'resolved'
+                              ? '#16A34A'
                               : 'var(--severity-medium)',
                           border: '1px solid rgba(0,0,0,0.06)',
                         }}
@@ -660,15 +848,23 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         justifyContent: 'space-between',
                         fontSize: '0.75rem',
                         color: 'var(--text-secondary)',
+                        paddingTop: '0.35rem',
+                        borderTop: '1px solid var(--border-color)',
                       }}
                     >
-                      <span>
-                        Assignee: <strong>{inc.assignee.name}</strong>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                        Asset: <code style={{ fontSize: '0.725rem' }}>{inc.affectedAsset}</code>
                       </span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                        <Clock size={12} />
-                        {inc.createdAt}
-                      </span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigate('incidents', { incidentId: inc.id });
+                        }}
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem' }}
+                      >
+                        Triage Case →
+                      </button>
                     </div>
                   </div>
                 ))}

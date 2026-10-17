@@ -164,6 +164,8 @@ export interface IncidentQueryParams {
   severity?: string;
   status?: string;
   search?: string;
+  sortBy?: 'created_at' | 'updated_at' | 'events_count' | 'severity' | 'title';
+  sortOrder?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 }

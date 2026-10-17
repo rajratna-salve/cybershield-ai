@@ -61,10 +61,24 @@ export const AppShell: React.FC = () => {
     return <LoginPage />;
   }
 
+  const [incidentNavParams, setIncidentNavParams] = useState<{
+    statusFilter?: string;
+    incidentId?: string;
+  } | null>(null);
+
+  const handleNavigate = (page: PageId, options?: { statusFilter?: string; incidentId?: string }) => {
+    if (page === 'incidents' && options) {
+      setIncidentNavParams(options);
+    } else {
+      setIncidentNavParams(null);
+    }
+    setActivePage(page);
+  };
+
   const renderActivePage = () => {
     switch (activePage) {
       case 'overview':
-        return <OverviewPage onNavigate={setActivePage} />;
+        return <OverviewPage onNavigate={handleNavigate} />;
       case 'events':
         return <SecurityEventsPage />;
       case 'detection':
@@ -72,7 +86,13 @@ export const AppShell: React.FC = () => {
       case 'intelligence':
         return <ThreatIntelligencePage />;
       case 'incidents':
-        return <IncidentsPage />;
+        return (
+          <IncidentsPage
+            initialStatusFilter={incidentNavParams?.statusFilter}
+            initialSelectedIncidentId={incidentNavParams?.incidentId}
+            onClearNavParams={() => setIncidentNavParams(null)}
+          />
+        );
       case 'assistant':
         return <AIAssistantPage />;
       case 'alerts':
@@ -88,7 +108,7 @@ export const AppShell: React.FC = () => {
       case 'settings':
         return <SettingsPage />;
       default:
-        return <OverviewPage onNavigate={setActivePage} />;
+        return <OverviewPage onNavigate={handleNavigate} />;
     }
   };
 
@@ -97,7 +117,7 @@ export const AppShell: React.FC = () => {
       {/* Sidebar Navigation */}
       <Sidebar
         activePage={activePage}
-        onSelectPage={setActivePage}
+        onSelectPage={(p) => handleNavigate(p)}
         isOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
       />

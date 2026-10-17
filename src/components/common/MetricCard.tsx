@@ -14,6 +14,7 @@ interface MetricCardProps {
   };
   accentColor?: string;
   badgeText?: string;
+  onClick?: () => void;
 }
 
 export const MetricCard: React.FC<MetricCardProps> = ({
@@ -24,9 +25,31 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   trend,
   accentColor = 'var(--color-primary)',
   badgeText,
+  onClick,
 }) => {
   return (
-    <div className="card" style={{ position: 'relative', overflow: 'hidden' }}>
+    <div
+      className="card"
+      style={{
+        position: 'relative',
+        overflow: 'hidden',
+        cursor: onClick ? 'pointer' : undefined,
+        transition: 'all var(--transition-fast)',
+      }}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+    >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>

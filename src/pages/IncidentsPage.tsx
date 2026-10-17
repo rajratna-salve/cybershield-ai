@@ -10,6 +10,9 @@ import {
   AlertCircle,
   ShieldAlert,
   Loader2,
+  ArrowUpDown,
+  RotateCcw,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { api, mapIncident, mapIncidentNote, ApiClientError } from '../api/client';
 import { Badge } from '../components/common/Badge';
@@ -21,13 +24,25 @@ import { EmptyState } from '../components/common/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import type { Incident } from '../types';
 
-export const IncidentsPage: React.FC = () => {
+interface IncidentsPageProps {
+  initialStatusFilter?: string;
+  initialSelectedIncidentId?: string;
+  onClearNavParams?: () => void;
+}
+
+export const IncidentsPage: React.FC<IncidentsPageProps> = ({
+  initialStatusFilter,
+  initialSelectedIncidentId,
+  onClearNavParams,
+}) => {
   const { user, role, canTriageIncidents } = useAuth();
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [incidentStats, setIncidentStats] = useState<Record<string, number>>({});
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'all');
   const [severityFilter, setSeverityFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState<'created_at' | 'updated_at' | 'events_count' | 'severity'>('created_at');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
 
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
@@ -47,49 +62,8 @@ export const IncidentsPage: React.FC = () => {
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const fetchIncidents = useCallback(async (statVal: string, sevVal: string) => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      // Fetch incidents list and summary stats in parallel
-      const [incidentsRes, statsRes] = await Promise.all([
-        api.getIncidents(
-          {
-            status: statVal !== 'all' ? statVal : undefined,
-            severity: sevVal !== 'all' ? sevVal : undefined,
-          },
-          controller.signal
-        ),
-        api.getIncidentStats(controller.signal).catch(() => ({})),
-      ]);
-
-      setIncidents(incidentsRes.map(mapIncident));
-      setIncidentStats(statsRes);
-      setIsLoading(false);
-    } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setIsLoading(false);
-      const msg =
-        err instanceof ApiClientError
-          ? err.message
-          : 'Could not connect to FastAPI incidents endpoint.';
-      setError(msg);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchIncidents(statusFilter, severityFilter);
-  }, [statusFilter, severityFilter, fetchIncidents]);
-
   // Load single incident with full notes history when selected
-  const handleSelectIncident = async (inc: Incident) => {
+  const handleSelectIncident = useCallback(async (inc: Incident) => {
     setSelectedIncident(inc);
     setActionErrorMessage(null);
     setPendingStatus(null);
@@ -100,10 +74,85 @@ export const IncidentsPage: React.FC = () => {
     } catch {
       // Keep existing inc as fallback
     }
-  };
+  }, []);
+
+  const fetchIncidents = useCallback(
+    async (
+      statVal: string,
+      sevVal: string,
+      sortField: 'created_at' | 'updated_at' | 'events_count' | 'severity',
+      sortDir: 'desc' | 'asc'
+    ) => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        // Fetch incidents list and summary stats in parallel
+        const [incidentsRes, statsRes] = await Promise.all([
+          api.getIncidents(
+            {
+              status: statVal !== 'all' ? statVal : undefined,
+              severity: sevVal !== 'all' ? sevVal : undefined,
+              sortBy: sortField,
+              sortOrder: sortDir,
+            },
+            controller.signal
+          ),
+          api.getIncidentStats(controller.signal).catch(() => ({})),
+        ]);
+
+        const mapped = incidentsRes.map(mapIncident);
+        setIncidents(mapped);
+        setIncidentStats(statsRes);
+        setIsLoading(false);
+
+        // Auto-select incident if initialSelectedIncidentId is provided
+        if (initialSelectedIncidentId) {
+          const match = mapped.find((i) => i.id === initialSelectedIncidentId);
+          if (match) {
+            handleSelectIncident(match);
+          } else {
+            api
+              .getIncidentById(initialSelectedIncidentId)
+              .then((res) => setSelectedIncident(mapIncident(res)))
+              .catch(() => {});
+          }
+        }
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setIsLoading(false);
+        const msg =
+          err instanceof ApiClientError
+            ? err.message
+            : 'Could not connect to FastAPI incidents endpoint.';
+        setError(msg);
+      }
+    },
+    [initialSelectedIncidentId, handleSelectIncident]
+  );
+
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setStatusFilter(initialStatusFilter);
+    }
+  }, [initialStatusFilter]);
+
+  useEffect(() => {
+    fetchIncidents(statusFilter, severityFilter, sortBy, sortOrder);
+  }, [statusFilter, severityFilter, sortBy, sortOrder, fetchIncidents]);
 
   const handleExecuteStatusChange = async (targetStatus: string, reasonText?: string) => {
     if (!selectedIncident) return;
+    if (!canTriageIncidents) {
+      setActionErrorMessage('Permission denied: Viewer accounts have read-only access and cannot alter incident status.');
+      return;
+    }
     setIsMutating(true);
     setActionErrorMessage(null);
 
@@ -144,6 +193,10 @@ export const IncidentsPage: React.FC = () => {
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedIncident || !noteContent.trim() || isSubmittingNote) return;
+    if (!canTriageIncidents) {
+      setActionErrorMessage('Permission denied: Viewer accounts have read-only access and cannot add forensic notes.');
+      return;
+    }
 
     setIsSubmittingNote(true);
     setActionErrorMessage(null);
@@ -194,6 +247,42 @@ export const IncidentsPage: React.FC = () => {
     return matchesSearch;
   });
 
+  const hasActiveFilters =
+    statusFilter !== 'all' ||
+    severityFilter !== 'all' ||
+    searchTerm.trim() !== '' ||
+    sortBy !== 'created_at' ||
+    sortOrder !== 'desc';
+
+  const handleResetFilters = () => {
+    setStatusFilter('all');
+    setSeverityFilter('all');
+    setSearchTerm('');
+    setSortBy('created_at');
+    setSortOrder('desc');
+    if (onClearNavParams) {
+      onClearNavParams();
+    }
+  };
+
+  const handleSortChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const [field, order] = e.target.value.split(':') as [
+      'created_at' | 'updated_at' | 'events_count' | 'severity',
+      'desc' | 'asc',
+    ];
+    setSortBy(field);
+    setSortOrder(order);
+  };
+
+  const statusTabs = [
+    { id: 'all', label: 'All Incidents', count: Object.values(incidentStats).reduce((a, b) => a + b, 0) || incidents.length },
+    { id: 'new', label: 'New', count: incidentStats['new'] || 0 },
+    { id: 'investigating', label: 'Investigating', count: incidentStats['investigating'] || 0 },
+    { id: 'contained', label: 'Contained', count: incidentStats['contained'] || 0 },
+    { id: 'resolved', label: 'Resolved', count: incidentStats['resolved'] || 0 },
+    { id: 'false_positive', label: 'False Positive', count: incidentStats['false_positive'] || 0 },
+  ];
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <DemoNotice
@@ -222,7 +311,7 @@ export const IncidentsPage: React.FC = () => {
                 color: 'var(--text-secondary)',
               }}
             >
-              Track threat containment lifecycle, assign leads, and document forensic evidence ({incidents.length} Records in Database).
+              Track threat containment lifecycle, assign leads, and document forensic evidence ({incidents.length} Records displayed).
             </p>
           </div>
 
@@ -238,13 +327,14 @@ export const IncidentsPage: React.FC = () => {
                 placeholder="Search ID, title, asset..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
+                aria-label="Search incidents"
               />
             </div>
 
             {/* Severity Filter */}
             <select
               className="select"
-              style={{ width: '130px' }}
+              style={{ width: '135px' }}
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
               aria-label="Filter incidents by severity"
@@ -256,10 +346,10 @@ export const IncidentsPage: React.FC = () => {
               <option value="low">Low</option>
             </select>
 
-            {/* Status Filter */}
+            {/* Status Dropdown Filter */}
             <select
               className="select"
-              style={{ width: '150px' }}
+              style={{ width: '145px' }}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter incidents by status"
@@ -271,42 +361,98 @@ export const IncidentsPage: React.FC = () => {
               <option value="resolved">Resolved</option>
               <option value="false_positive">False Positive</option>
             </select>
+
+            {/* Sort Dropdown */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <ArrowUpDown size={14} style={{ color: 'var(--text-secondary)' }} />
+              <select
+                className="select"
+                style={{ width: '185px' }}
+                value={`${sortBy}:${sortOrder}`}
+                onChange={handleSortChange}
+                aria-label="Sort incidents by field and direction"
+              >
+                <option value="created_at:desc">Newest Created</option>
+                <option value="created_at:asc">Oldest Created</option>
+                <option value="updated_at:desc">Recently Updated</option>
+                <option value="events_count:desc">Most Telemetry Events</option>
+                <option value="events_count:asc">Least Telemetry Events</option>
+                <option value="severity:desc">Severity (Critical First)</option>
+                <option value="severity:asc">Severity (Low First)</option>
+              </select>
+            </div>
+
+            {/* Reset Filters Shortcut */}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleResetFilters}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.75rem' }}
+                title="Reset all search, status, severity, and sorting filters"
+              >
+                <RotateCcw size={13} />
+                <span>Reset Filters</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Server Status Metric Pills */}
-        {Object.keys(incidentStats).length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '0.75rem',
-              marginTop: '1rem',
-              paddingTop: '0.85rem',
-              borderTop: '1px solid var(--border-color)',
-              fontSize: '0.775rem',
-            }}
-          >
-            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-              Live Server Counts:
-            </span>
-            {Object.entries(incidentStats).map(([st, cnt]) => (
-              <span
-                key={st}
+        {/* Status Filter Tab Pills */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.5rem',
+            marginTop: '1rem',
+            paddingTop: '0.85rem',
+            borderTop: '1px solid var(--border-color)',
+            alignItems: 'center',
+          }}
+        >
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', marginRight: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            <SlidersHorizontal size={13} />
+            Lifecycle Stage:
+          </span>
+          {statusTabs.map((tab) => {
+            const isActive = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
                 style={{
-                  padding: '0.15rem 0.5rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  padding: '0.3rem 0.65rem',
                   borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-main)',
-                  fontWeight: 600,
+                  fontSize: '0.75rem',
+                  fontWeight: isActive ? 700 : 500,
+                  backgroundColor: isActive ? 'var(--color-primary)' : 'var(--bg-secondary)',
+                  color: isActive ? '#ffffff' : 'var(--text-main)',
+                  border: isActive ? '1px solid var(--color-primary)' : '1px solid var(--border-color)',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)',
                 }}
               >
-                {st.toUpperCase().replace('-', '_')}: {cnt}
-              </span>
-            ))}
-          </div>
-        )}
+                <span>{tab.label}</span>
+                <span
+                  style={{
+                    fontSize: '0.675rem',
+                    padding: '0.1rem 0.35rem',
+                    borderRadius: '10px',
+                    backgroundColor: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-surface)',
+                    color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                    fontWeight: 700,
+                  }}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {actionSuccessMessage && (
@@ -337,7 +483,7 @@ export const IncidentsPage: React.FC = () => {
         <ErrorMessage
           title="Unable to Load Incident Queue"
           message={error}
-          onRetry={() => fetchIncidents(statusFilter, severityFilter)}
+          onRetry={() => fetchIncidents(statusFilter, severityFilter, sortBy, sortOrder)}
         />
       )}
 
@@ -345,12 +491,8 @@ export const IncidentsPage: React.FC = () => {
       {!isLoading && !error && filteredIncidents.length === 0 && (
         <EmptyState
           title="No Incidents Found"
-          description="The incidents queue returned 0 matches for the active filter."
-          onReset={() => {
-            setSearchTerm('');
-            setStatusFilter('all');
-            setSeverityFilter('all');
-          }}
+          description="The incidents queue returned 0 matches for the active filter parameters."
+          onReset={handleResetFilters}
         />
       )}
 
@@ -618,6 +760,86 @@ export const IncidentsPage: React.FC = () => {
               >
                 {selectedIncident.summary}
               </p>
+            </div>
+
+            {/* Visual Lifecycle Stepper */}
+            <div
+              style={{
+                backgroundColor: 'var(--bg-secondary)',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.85rem 1rem',
+                border: '1px solid var(--border-color)',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  color: 'var(--text-secondary)',
+                  marginBottom: '0.65rem',
+                }}
+              >
+                Incident Lifecycle Pipeline Status
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                  gap: '0.5rem',
+                }}
+              >
+                {[
+                  { id: 'new', label: '1. Detected', desc: 'Ingested & Correlated' },
+                  { id: 'investigating', label: '2. Investigating', desc: 'Forensics & Notes' },
+                  { id: 'contained', label: '3. Contained', desc: 'Threat Isolated' },
+                  { id: 'resolved', label: '4. Remediated', desc: 'Resolved / Verified' },
+                ].map((step, idx) => {
+                  const currentStatus = selectedIncident.status;
+                  const isCurrent =
+                    currentStatus === step.id ||
+                    (step.id === 'resolved' && (currentStatus === 'resolved' || currentStatus === 'false_positive'));
+                  const stepIndex = ['new', 'investigating', 'contained', 'resolved'].indexOf(
+                    currentStatus === 'false_positive' ? 'resolved' : currentStatus
+                  );
+                  const isPast = stepIndex > idx;
+
+                  return (
+                    <div
+                      key={step.id}
+                      style={{
+                        padding: '0.5rem 0.65rem',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: isCurrent
+                          ? 'var(--color-primary)'
+                          : isPast
+                          ? '#EFF6FF'
+                          : 'var(--bg-surface)',
+                        color: isCurrent ? '#ffffff' : isPast ? 'var(--color-primary)' : 'var(--text-secondary)',
+                        border: isCurrent
+                          ? '1px solid var(--color-primary)'
+                          : isPast
+                          ? '1px solid #BFDBFE'
+                          : '1px solid var(--border-color)',
+                        textAlign: 'center',
+                        transition: 'all var(--transition-fast)',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.75rem', fontWeight: 700 }}>{step.label}</div>
+                      <div
+                        style={{
+                          fontSize: '0.65rem',
+                          opacity: isCurrent ? 0.95 : 0.75,
+                          marginTop: '0.15rem',
+                        }}
+                      >
+                        {step.desc}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Status Transition Controls */}

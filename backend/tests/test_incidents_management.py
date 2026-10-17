@@ -227,6 +227,64 @@ class TestIncidentListingAndPagination:
         assert len(items_asset) == 1
         assert items_asset[0]["affected_asset"] == "10.0.2.30"
 
+    def test_incident_sorting_by_events_count(self, client, db_session):
+        """Verifies sorting incidents by correlated events_count asc and desc."""
+        make_incident(db_session, title="Low Volume Breach", events_count=2)
+        make_incident(db_session, title="High Volume Spike", events_count=95)
+        make_incident(db_session, title="Medium Anomaly", events_count=18)
+
+        # Descending (highest events_count first)
+        resp_desc = client.get("/api/incidents?sort_by=events_count&sort_order=desc")
+        assert resp_desc.status_code == 200
+        items_desc = resp_desc.json()
+        assert items_desc[0]["events_count"] == 95
+        assert items_desc[-1]["events_count"] == 2
+
+        # Ascending (lowest events_count first)
+        resp_asc = client.get("/api/incidents?sort_by=events_count&sort_order=asc")
+        assert resp_asc.status_code == 200
+        items_asc = resp_asc.json()
+        assert items_asc[0]["events_count"] == 2
+        assert items_asc[-1]["events_count"] == 95
+
+    def test_incident_sorting_by_severity(self, client, db_session):
+        """Verifies sorting incidents by logical severity ranking."""
+        make_incident(db_session, title="Low Alert", severity="low")
+        make_incident(db_session, title="Critical Incident", severity="critical")
+        make_incident(db_session, title="Medium Threat", severity="medium")
+        make_incident(db_session, title="High Vulnerability", severity="high")
+
+        # Descending: critical > high > medium > low
+        resp_desc = client.get("/api/incidents?sort_by=severity&sort_order=desc")
+        assert resp_desc.status_code == 200
+        items_desc = resp_desc.json()
+        assert items_desc[0]["severity"] == "critical"
+        assert items_desc[1]["severity"] == "high"
+        assert items_desc[2]["severity"] == "medium"
+        assert items_desc[3]["severity"] == "low"
+
+    def test_unwhitelisted_sort_field_falls_back_safely(self, client, db_session):
+        """Passing an unrecognized sort_by field safely defaults to created_at desc without crashing or SQL injection."""
+        make_incident(db_session, title="Case 1")
+        make_incident(db_session, title="Case 2")
+
+        resp = client.get("/api/incidents?sort_by=unrecognized_column&sort_order=desc")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 2
+
+    def test_sorting_with_pagination_and_filters(self, client, db_session):
+        """Verifies sort_by works correctly with pagination and status filters."""
+        make_incident(db_session, title="Active High", status="investigating", events_count=50)
+        make_incident(db_session, title="Active Low", status="investigating", events_count=5)
+        make_incident(db_session, title="Resolved High", status="resolved", events_count=90)
+
+        resp = client.get("/api/incidents?status=investigating&sort_by=events_count&sort_order=desc&page=1&page_size=10")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 2
+        assert data["items"][0]["events_count"] == 50
+        assert data["items"][1]["events_count"] == 5
+
 
 class TestPersistenceAfterReload:
     """Verify that records and notes persist correctly in the database."""

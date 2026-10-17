@@ -465,6 +465,8 @@ export const api = {
     if (params.severity && params.severity !== 'all') searchParams.set('severity', params.severity);
     if (params.status && params.status !== 'all') searchParams.set('status', params.status);
     if (params.search && params.search.trim()) searchParams.set('search', params.search.trim());
+    if (params.sortBy) searchParams.set('sort_by', params.sortBy);
+    if (params.sortOrder) searchParams.set('sort_order', params.sortOrder);
     if (params.page !== undefined) searchParams.set('page', String(params.page));
     if (params.pageSize !== undefined) searchParams.set('page_size', String(params.pageSize));
 
@@ -485,6 +487,8 @@ export const api = {
     if (params.severity && params.severity !== 'all') searchParams.set('severity', params.severity);
     if (params.status && params.status !== 'all') searchParams.set('status', params.status);
     if (params.search && params.search.trim()) searchParams.set('search', params.search.trim());
+    if (params.sortBy) searchParams.set('sort_by', params.sortBy);
+    if (params.sortOrder) searchParams.set('sort_order', params.sortOrder);
     searchParams.set('page', String(params.page || 1));
     searchParams.set('page_size', String(params.pageSize || 10));
 

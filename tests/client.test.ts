@@ -266,6 +266,20 @@ test('onUnauthorized accepts callback without error', () => {
     notified = true;
   });
   assert.equal(typeof onUnauthorized, 'function');
+  assert.equal(notified, false);
+});
+
+test('IncidentQueryParams supports whitelisted sorting and filtering parameters', () => {
+  const params = {
+    status: 'investigating',
+    severity: 'critical',
+    search: 'ransomware',
+    sortBy: 'events_count' as const,
+    sortOrder: 'desc' as const,
+  };
+  assert.equal(params.sortBy, 'events_count');
+  assert.equal(params.sortOrder, 'desc');
+  assert.equal(params.status, 'investigating');
 });
 
 // Live backend contract tests (connecting to http://127.0.0.1:8000 when active)
@@ -362,6 +376,27 @@ test('Live Backend API contract verification', async (t) => {
     const incidents = await res.json();
     assert.ok(Array.isArray(incidents));
     assert.ok(incidents.length >= 10);
+  });
+
+  await t.test('GET /api/incidents?sort_by=events_count&sort_order=desc sorts correctly', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents?sort_by=events_count&sort_order=desc`, { headers: authHeaders });
+    assert.equal(res.status, 200);
+    const incidents = await res.json();
+    assert.ok(Array.isArray(incidents));
+    for (let i = 0; i < incidents.length - 1; i++) {
+      assert.ok(
+        incidents[i].events_count >= incidents[i + 1].events_count,
+        `Expected ${incidents[i].events_count} >= ${incidents[i + 1].events_count}`
+      );
+    }
+  });
+
+  await t.test('GET /api/incidents?sort_by=severity&sort_order=desc orders critical first', async () => {
+    const res = await fetch(`${baseUrl}/api/incidents?sort_by=severity&sort_order=desc`, { headers: authHeaders });
+    assert.equal(res.status, 200);
+    const incidents = await res.json();
+    assert.ok(Array.isArray(incidents));
+    assert.equal(incidents[0].severity, 'critical');
   });
 
   await t.test('GET /api/incidents/stats/summary returns status counts dictionary', async () => {

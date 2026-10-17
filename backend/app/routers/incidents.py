@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -42,6 +42,16 @@ def list_incidents(
     search: Optional[str] = Query(
         None, max_length=128, description="Search by title, affected asset, ID, or MITRE tactic"
     ),
+    sort_by: Optional[str] = Query(
+        "created_at",
+        max_length=32,
+        description="Field to sort by: created_at, updated_at, events_count, severity, title",
+    ),
+    sort_order: Optional[str] = Query(
+        "desc",
+        max_length=4,
+        description="Sort direction: asc or desc",
+    ),
     page: Optional[int] = Query(None, ge=1, description="1-based page number for pagination"),
     page_size: Optional[int] = Query(
         None, ge=1, le=100, description="Page size limit (1-100)"
@@ -50,8 +60,8 @@ def list_incidents(
     db: Session = Depends(get_db),
 ):
     """
-    Return incidents ordered by creation date (newest first).
-    Supports optional filtering by severity, status, search keyword, and pagination.
+    Return incidents ordered by specified sort column (default newest first).
+    Supports optional filtering by severity, status, search keyword, sorting, and pagination.
     When page or page_size is provided, returns a PaginatedIncidentsResponse.
     Otherwise, returns a backward-compatible List[IncidentResponse].
     """
@@ -79,7 +89,38 @@ def list_incidents(
             )
         )
 
-    query = query.order_by(Incident.created_at.desc())
+    # Safe server-side whitelisted sorting
+    sort_field = (sort_by or "created_at").strip().lower()
+    order_direction = (sort_order or "desc").strip().lower()
+    if order_direction not in ("asc", "desc"):
+        order_direction = "desc"
+
+    if sort_field == "severity":
+        # Rank severity logically: critical (4) > high (3) > medium (2) > low (1)
+        severity_rank = case(
+            (Incident.severity == "critical", 4),
+            (Incident.severity == "high", 3),
+            (Incident.severity == "medium", 2),
+            (Incident.severity == "low", 1),
+            else_=0,
+        )
+        if order_direction == "asc":
+            query = query.order_by(severity_rank.asc(), Incident.created_at.desc())
+        else:
+            query = query.order_by(severity_rank.desc(), Incident.created_at.desc())
+    else:
+        sort_whitelist = {
+            "created_at": Incident.created_at,
+            "updated_at": Incident.updated_at,
+            "events_count": Incident.events_count,
+            "title": Incident.title,
+            "affected_asset": Incident.affected_asset,
+        }
+        col = sort_whitelist.get(sort_field, Incident.created_at)
+        if order_direction == "asc":
+            query = query.order_by(col.asc(), Incident.created_at.desc())
+        else:
+            query = query.order_by(col.desc(), Incident.created_at.desc())
 
     # If pagination query parameters are supplied, return structured pagination
     if page is not None or page_size is not None:
