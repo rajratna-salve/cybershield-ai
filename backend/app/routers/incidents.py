@@ -33,13 +33,14 @@ router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
 @router.get("", response_model=Union[PaginatedIncidentsResponse, List[IncidentResponse]])
 def list_incidents(
-    severity: Optional[str] = Query(None, description="Filter by severity: critical, high, medium, low"),
+    severity: Optional[str] = Query(None, max_length=32, description="Filter by severity: critical, high, medium, low"),
     status: Optional[str] = Query(
         None,
+        max_length=32,
         description="Filter by status: new, investigating, contained, resolved, false_positive",
     ),
     search: Optional[str] = Query(
-        None, description="Search by title, affected asset, ID, or MITRE tactic"
+        None, max_length=128, description="Search by title, affected asset, ID, or MITRE tactic"
     ),
     page: Optional[int] = Query(None, ge=1, description="1-based page number for pagination"),
     page_size: Optional[int] = Query(

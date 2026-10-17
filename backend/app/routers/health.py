@@ -18,8 +18,8 @@ def get_system_health(db: Session = Depends(get_db)):
     db_status = "healthy"
     try:
         db.execute(text("SELECT 1"))
-    except Exception as exc:
-        db_status = f"unhealthy: {str(exc)}"
+    except Exception:
+        db_status = "unhealthy"
 
     return HealthResponse(
         status="ok" if db_status == "healthy" else "degraded",

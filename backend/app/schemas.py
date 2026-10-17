@@ -31,6 +31,7 @@ class UserResponse(BaseModel):
 
 class UserRegisterRequest(BaseModel):
     """User account creation payload."""
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(..., min_length=3, max_length=64, description="Unique username identifier")
     email: str = Field(..., min_length=5, max_length=128, description="Valid email address")
     password: str = Field(..., min_length=8, max_length=128, description="Master password (min 8 characters)")
@@ -56,6 +57,7 @@ class UserRegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     """Credentials payload for JWT token issuance."""
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(..., min_length=1, max_length=128, description="Username or email address")
     password: str = Field(..., min_length=1, max_length=128, description="Account password")
 
@@ -135,6 +137,7 @@ class IncidentNoteResponse(BaseModel):
 
 class IncidentNoteCreateRequest(BaseModel):
     """Payload for adding an analyst forensic investigation note."""
+    model_config = ConfigDict(extra="forbid")
     content: str = Field(..., min_length=1, max_length=4000, description="Investigation note content")
     author_name: Optional[str] = Field(default="Rajratna", max_length=128)
     author_role: Optional[str] = Field(default="Project Owner", max_length=128)
@@ -142,6 +145,7 @@ class IncidentNoteCreateRequest(BaseModel):
 
 class IncidentStatusUpdateRequest(BaseModel):
     """Payload for transitioning incident triage status."""
+    model_config = ConfigDict(extra="forbid")
     status: str = Field(..., description="Target status: new, investigating, contained, resolved, false_positive")
     reason: Optional[str] = Field(None, max_length=1000, description="Optional explanation for transition")
     operator: Optional[str] = Field(default="Rajratna", max_length=128)
@@ -272,6 +276,7 @@ class EventIngestResponse(BaseModel):
 
 class UserCreateRequest(BaseModel):
     """Admin-only payload to provision an analyst or operator account."""
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(..., min_length=3, max_length=64, description="Unique username identifier")
     email: str = Field(..., min_length=5, max_length=128, description="Valid email address")
     password: str = Field(..., min_length=8, max_length=128, description="Master password (min 8 characters)")
@@ -313,6 +318,7 @@ class UserCreateRequest(BaseModel):
 
 class UserUpdateRequest(BaseModel):
     """Payload to update an existing user's role, display name, or active status."""
+    model_config = ConfigDict(extra="forbid")
     full_name: Optional[str] = Field(None, max_length=128)
     role: Optional[str] = Field(None, max_length=64)
     is_active: Optional[bool] = None
@@ -337,11 +343,13 @@ class UserUpdateRequest(BaseModel):
 
 class UserPasswordResetRequest(BaseModel):
     """Payload for administrator-controlled password reset."""
+    model_config = ConfigDict(extra="forbid")
     new_password: str = Field(..., min_length=8, max_length=128, description="New user password (min 8 chars)")
 
 
 class DetectionRuleCreateRequest(BaseModel):
     """Payload for administrator creating a new deterministic detection rule."""
+    model_config = ConfigDict(extra="forbid")
     code: str = Field(..., min_length=3, max_length=64)
     name: str = Field(..., min_length=3, max_length=256)
     category: str = Field(..., min_length=2, max_length=128)
@@ -355,6 +363,7 @@ class DetectionRuleCreateRequest(BaseModel):
 
 class DetectionRuleUpdateRequest(BaseModel):
     """Payload for administrator updating or toggling a detection rule."""
+    model_config = ConfigDict(extra="forbid")
     name: Optional[str] = Field(None, min_length=3, max_length=256)
     category: Optional[str] = Field(None, min_length=2, max_length=128)
     mitre_id: Optional[str] = Field(None, min_length=2, max_length=32)

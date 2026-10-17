@@ -51,7 +51,7 @@ def _client_ip(request: Request) -> str:
 
 @router.get("", response_model=List[UserResponse])
 def list_users(
-    role: Optional[str] = Query(None, description="Filter by role: admin, security_analyst, viewer"),
+    role: Optional[str] = Query(None, max_length=64, description="Filter by role: admin, security_analyst, viewer"),
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),

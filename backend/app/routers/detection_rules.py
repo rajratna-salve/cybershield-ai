@@ -31,8 +31,8 @@ def _client_ip(request: Request) -> str:
 
 @router.get("", response_model=List[DetectionRuleResponse])
 def list_rules(
-    severity: Optional[str] = Query(None, description="Filter by severity"),
-    status: Optional[str] = Query(None, description="Filter by status: active, disabled, testing"),
+    severity: Optional[str] = Query(None, max_length=32, description="Filter by severity"),
+    status: Optional[str] = Query(None, max_length=32, description="Filter by status: active, disabled, testing"),
     current_user: User = Depends(require_authenticated_user),
     db: Session = Depends(get_db),
 ):

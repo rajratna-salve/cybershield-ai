@@ -65,6 +65,30 @@ app.include_router(users.router)
 
 
 # ---------------------------------------------------------------------------
+# Security: Global unhandled exception handler (avoids leaking stack traces)
+# ---------------------------------------------------------------------------
+import logging
+from fastapi import Request, HTTPException
+from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("cybershield.api")
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    if isinstance(exc, HTTPException):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=getattr(exc, "headers", None),
+        )
+    logger.error("Unhandled error on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. The incident has been logged."},
+    )
+
+
+# ---------------------------------------------------------------------------
 # Root redirect
 # ---------------------------------------------------------------------------
 @app.get("/", tags=["Root"], include_in_schema=False)

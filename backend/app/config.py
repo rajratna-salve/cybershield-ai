@@ -1,5 +1,6 @@
 import os
 from typing import List
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,20 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        """Enforces that production deployments never run with default or low-entropy secrets."""
+        if self.ENVIRONMENT.lower() == "production":
+            if (
+                self.JWT_SECRET_KEY == "cybershield-insecure-dev-secret-key-change-in-prod-2026"
+                or len(self.JWT_SECRET_KEY) < 32
+            ):
+                raise ValueError(
+                    "Insecure JWT_SECRET_KEY configured for production environment. "
+                    "Production deployments must configure a distinct cryptographically random secret of at least 32 characters."
+                )
+        return self
 
 
 settings = Settings()

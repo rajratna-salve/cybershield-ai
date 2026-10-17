@@ -111,8 +111,8 @@ export const IncidentsPage: React.FC = () => {
       const updatedApi = await api.updateIncidentStatus(selectedIncident.id, {
         status: targetStatus,
         reason: reasonText?.trim() || undefined,
-        operator: 'Rajratna',
-        role: 'Project Owner',
+        operator: user?.fullName || user?.username || 'Analyst',
+        role: user?.role || 'SOC Operator',
       });
       const updated = mapIncident(updatedApi);
 
@@ -151,8 +151,8 @@ export const IncidentsPage: React.FC = () => {
     try {
       const newNoteApi = await api.addIncidentNote(selectedIncident.id, {
         content: noteContent.trim(),
-        author_name: 'Rajratna',
-        author_role: 'Project Owner',
+        author_name: user?.fullName || user?.username || 'Analyst',
+        author_role: user?.role || 'SOC Operator',
       });
       const newNote = mapIncidentNote(newNoteApi);
 

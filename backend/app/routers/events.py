@@ -117,11 +117,11 @@ def ingest_event(
             audit_logged=audit_logged,
         )
 
-    except Exception as exc:
+    except Exception:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to ingest event into database: {str(exc)}",
+            detail="Failed to ingest event into database. Telemetry processing error.",
         )
 
 
@@ -129,9 +129,9 @@ def ingest_event(
 def list_events(
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     page_size: int = Query(25, ge=1, le=200, description="Results per page"),
-    severity: Optional[str] = Query(None, description="Filter by severity: critical, high, medium, low"),
-    status: Optional[str] = Query(None, description="Filter by status: blocked, flagged, allowed"),
-    search: Optional[str] = Query(None, description="Search source IP, destination IP, or event type"),
+    severity: Optional[str] = Query(None, max_length=32, description="Filter by severity: critical, high, medium, low"),
+    status: Optional[str] = Query(None, max_length=32, description="Filter by status: blocked, flagged, allowed"),
+    search: Optional[str] = Query(None, max_length=128, description="Search source IP, destination IP, or event type"),
     current_user: User = Depends(require_authenticated_user),
     db: Session = Depends(get_db),
 ):

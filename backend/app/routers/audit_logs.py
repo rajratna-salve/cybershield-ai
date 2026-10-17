@@ -34,8 +34,8 @@ router = APIRouter(prefix="/api/audit-logs", tags=["Audit Logs"])
 def list_audit_logs(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
-    operator: Optional[str] = Query(None, description="Filter by operator name"),
-    action: Optional[str] = Query(None, description="Filter by action keyword"),
+    operator: Optional[str] = Query(None, max_length=128, description="Filter by operator name"),
+    action: Optional[str] = Query(None, max_length=128, description="Filter by action keyword"),
     current_user: User = Depends(require_analyst_or_admin),
     db: Session = Depends(get_db),
 ):
