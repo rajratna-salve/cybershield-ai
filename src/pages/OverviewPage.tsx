@@ -9,7 +9,6 @@ import {
   Sparkles,
   Server,
   Terminal,
-  Clock,
   Eye,
   Send,
 } from 'lucide-react';
