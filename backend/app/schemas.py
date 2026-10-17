@@ -1,0 +1,366 @@
+import ipaddress
+import json
+from datetime import datetime, timezone
+from typing import List, Optional, Any, Dict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class HealthResponse(BaseModel):
+    """System health and diagnostic response."""
+    status: str = "ok"
+    app_name: str
+    version: str
+    environment: str
+    database_status: str
+    timestamp: datetime
+
+
+class UserResponse(BaseModel):
+    """Authenticated user model representation."""
+    id: str
+    username: str
+    email: str
+    full_name: str
+    role: str
+    is_active: bool
+    created_at: datetime
+    last_login_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserRegisterRequest(BaseModel):
+    """User account creation payload."""
+    username: str = Field(..., min_length=3, max_length=64, description="Unique username identifier")
+    email: str = Field(..., min_length=5, max_length=128, description="Valid email address")
+    password: str = Field(..., min_length=8, max_length=128, description="Master password (min 8 characters)")
+    full_name: Optional[str] = Field("Rajratna", max_length=128)
+    role: Optional[str] = Field("Project Owner", max_length=64)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if not clean.replace("_", "").replace("-", "").isalnum():
+            raise ValueError("Username may only contain letters, numbers, underscores, and hyphens.")
+        return clean
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean:
+            raise ValueError("Please provide a valid email address.")
+        return clean
+
+
+class LoginRequest(BaseModel):
+    """Credentials payload for JWT token issuance."""
+    username: str = Field(..., min_length=1, max_length=128, description="Username or email address")
+    password: str = Field(..., min_length=1, max_length=128, description="Account password")
+
+
+class TokenResponse(BaseModel):
+    """Bearer token response upon successful authentication."""
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse
+
+
+class LogoutResponse(BaseModel):
+    """Confirmation payload upon token revocation."""
+    status: str = "logged_out"
+    message: str = "Session terminated and token invalidated successfully."
+
+
+class SecurityEventResponse(BaseModel):
+    """Security event schema representation."""
+    id: str
+    timestamp: datetime
+    source_ip: str
+    source_location: Optional[str] = None
+    destination_ip: str
+    port: int
+    protocol: str
+    event_type: str
+    severity: str
+    status: str
+    mitre_tactic: Optional[str] = None
+    raw_payload: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaginatedEventsResponse(BaseModel):
+    """Paginated security event list."""
+    items: List[SecurityEventResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class DetectionRuleResponse(BaseModel):
+    """Detection rule schema representation."""
+    id: str
+    code: str
+    name: str
+    category: str
+    mitre_id: str
+    mitre_name: str
+    severity: str
+    status: str
+    threshold: str
+    description: str
+    triggers_count: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class IncidentNoteResponse(BaseModel):
+    """Forensic investigation note schema representation."""
+    id: str
+    incident_id: str
+    author_name: str
+    author_role: str
+    content: str
+    note_type: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class IncidentNoteCreateRequest(BaseModel):
+    """Payload for adding an analyst forensic investigation note."""
+    content: str = Field(..., min_length=1, max_length=4000, description="Investigation note content")
+    author_name: Optional[str] = Field(default="Rajratna", max_length=128)
+    author_role: Optional[str] = Field(default="Project Owner", max_length=128)
+
+
+class IncidentStatusUpdateRequest(BaseModel):
+    """Payload for transitioning incident triage status."""
+    status: str = Field(..., description="Target status: new, investigating, contained, resolved, false_positive")
+    reason: Optional[str] = Field(None, max_length=1000, description="Optional explanation for transition")
+    operator: Optional[str] = Field(default="Rajratna", max_length=128)
+    role: Optional[str] = Field(default="Project Owner", max_length=128)
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        s = v.strip().lower().replace("-", "_")
+        allowed = {"new", "investigating", "contained", "resolved", "false_positive"}
+        if s not in allowed:
+            raise ValueError(f"Invalid status '{v}'. Allowed statuses: {', '.join(sorted(allowed))}")
+        return s
+
+
+class IncidentResponse(BaseModel):
+    """Security incident schema representation."""
+    id: str
+    title: str
+    severity: str
+    status: str
+    assignee_name: Optional[str] = None
+    assignee_role: Optional[str] = None
+    affected_asset: str
+    events_count: int
+    mitre_tactic: Optional[str] = None
+    summary: str
+    created_at: datetime
+    updated_at: datetime
+    notes: List[IncidentNoteResponse] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaginatedIncidentsResponse(BaseModel):
+    """Paginated incident list representation."""
+    items: List[IncidentResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class AuditLogResponse(BaseModel):
+    """Audit log entry schema representation."""
+    id: str
+    operator: str
+    role: str
+    action: str
+    target: str
+    ip_address: str
+    status: str
+    verification_hash: str
+    timestamp: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DetectionMatchResponse(BaseModel):
+    """Details of a deterministic threat rule that matched an ingested event."""
+    rule_id: str
+    rule_code: str
+    rule_name: str
+    severity: str
+    mitre_id: str
+    mitre_name: str
+    reason: str
+
+
+class EventIngestRequest(BaseModel):
+    """
+    Pydantic schema for ingesting new security event logs.
+    Strictly validates network coordinates, IP syntax, and protocol types.
+    """
+    source_ip: str = Field(..., max_length=64, description="IPv4 or IPv6 source address")
+    destination_ip: str = Field(..., max_length=64, description="IPv4 or IPv6 destination address")
+    port: int = Field(..., ge=1, le=65535, description="Network port (1-65535)")
+    protocol: str = Field(..., min_length=1, max_length=16, description="Transport/App protocol (e.g. TCP, UDP, SSH, DNS)")
+    event_type: str = Field(..., min_length=1, max_length=128, description="Classification or attack signature description")
+    severity: Optional[str] = Field(
+        None,
+        pattern="^(critical|high|medium|low)$",
+        description="Optional client severity tag (critical, high, medium, low)",
+    )
+    status: Optional[str] = Field(
+        None,
+        pattern="^(blocked|flagged|allowed)$",
+        description="Action status (blocked, flagged, allowed)",
+    )
+    source_location: Optional[str] = Field(None, max_length=128, description="Country or sensor location code")
+    mitre_tactic: Optional[str] = Field(None, max_length=256, description="Optional MITRE ATT&CK technique label")
+    raw_payload: Optional[Any] = Field(None, description="Raw dictionary or string payload attributes")
+    timestamp: Optional[datetime] = Field(None, description="Event occurrence timestamp (UTC)")
+
+    @field_validator("source_ip", "destination_ip")
+    @classmethod
+    def validate_ip_address(cls, v: str) -> str:
+        trimmed = v.strip()
+        try:
+            ipaddress.ip_address(trimmed)
+        except ValueError:
+            raise ValueError(f"'{trimmed}' is not a valid IPv4 or IPv6 address.")
+        return trimmed
+
+    @field_validator("protocol")
+    @classmethod
+    def normalize_protocol(cls, v: str) -> str:
+        return v.strip().upper()
+
+    @field_validator("timestamp")
+    @classmethod
+    def normalize_timestamp(cls, v: Optional[datetime]) -> Optional[datetime]:
+        if v is None:
+            return None
+        if v.tzinfo is None:
+            return v.replace(tzinfo=timezone.utc)
+        return v.astimezone(timezone.utc)
+
+
+class EventIngestResponse(BaseModel):
+    """Response returned upon successful validation and ingestion of an event."""
+    status: str = "ingested"
+    event: SecurityEventResponse
+    matched_rules: List[DetectionMatchResponse] = Field(default_factory=list)
+    incident_created: Optional[IncidentResponse] = None
+    audit_logged: bool = False
+
+
+class UserCreateRequest(BaseModel):
+    """Admin-only payload to provision an analyst or operator account."""
+    username: str = Field(..., min_length=3, max_length=64, description="Unique username identifier")
+    email: str = Field(..., min_length=5, max_length=128, description="Valid email address")
+    password: str = Field(..., min_length=8, max_length=128, description="Master password (min 8 characters)")
+    full_name: Optional[str] = Field("SOC User", max_length=128)
+    role: str = Field("security_analyst", max_length=64, description="Role tier: admin, security_analyst, or viewer")
+    is_active: bool = Field(True, description="Account active state")
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if not clean.replace("_", "").replace("-", "").isalnum():
+            raise ValueError("Username may only contain letters, numbers, underscores, and hyphens.")
+        return clean
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean:
+            raise ValueError("Please provide a valid email address.")
+        return clean
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: str) -> str:
+        clean = v.strip().lower().replace("-", "_").replace(" ", "_")
+        allowed = {"admin", "security_analyst", "viewer"}
+        if clean in ("administrator", "project_owner"):
+            return "admin"
+        if clean in ("analyst", "soc_analyst", "soc_lead", "soc_operator"):
+            return "security_analyst"
+        if clean in ("read_only", "auditor"):
+            return "viewer"
+        if clean not in allowed:
+            raise ValueError(f"Invalid role '{v}'. Allowed roles: admin, security_analyst, viewer.")
+        return clean
+
+
+class UserUpdateRequest(BaseModel):
+    """Payload to update an existing user's role, display name, or active status."""
+    full_name: Optional[str] = Field(None, max_length=128)
+    role: Optional[str] = Field(None, max_length=64)
+    is_active: Optional[bool] = None
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip().lower().replace("-", "_").replace(" ", "_")
+        allowed = {"admin", "security_analyst", "viewer"}
+        if clean in ("administrator", "project_owner"):
+            return "admin"
+        if clean in ("analyst", "soc_analyst", "soc_lead", "soc_operator"):
+            return "security_analyst"
+        if clean in ("read_only", "auditor"):
+            return "viewer"
+        if clean not in allowed:
+            raise ValueError(f"Invalid role '{v}'. Allowed roles: admin, security_analyst, viewer.")
+        return clean
+
+
+class UserPasswordResetRequest(BaseModel):
+    """Payload for administrator-controlled password reset."""
+    new_password: str = Field(..., min_length=8, max_length=128, description="New user password (min 8 chars)")
+
+
+class DetectionRuleCreateRequest(BaseModel):
+    """Payload for administrator creating a new deterministic detection rule."""
+    code: str = Field(..., min_length=3, max_length=64)
+    name: str = Field(..., min_length=3, max_length=256)
+    category: str = Field(..., min_length=2, max_length=128)
+    mitre_id: str = Field(..., min_length=2, max_length=32)
+    mitre_name: str = Field(..., min_length=2, max_length=128)
+    severity: str = Field(..., pattern="^(critical|high|medium|low)$")
+    status: Optional[str] = Field("active", pattern="^(active|disabled|testing)$")
+    threshold: str = Field(..., min_length=3, max_length=128)
+    description: str = Field(..., min_length=3)
+
+
+class DetectionRuleUpdateRequest(BaseModel):
+    """Payload for administrator updating or toggling a detection rule."""
+    name: Optional[str] = Field(None, min_length=3, max_length=256)
+    category: Optional[str] = Field(None, min_length=2, max_length=128)
+    mitre_id: Optional[str] = Field(None, min_length=2, max_length=32)
+    mitre_name: Optional[str] = Field(None, min_length=2, max_length=128)
+    severity: Optional[str] = Field(None, pattern="^(critical|high|medium|low)$")
+    status: Optional[str] = Field(None, pattern="^(active|disabled|testing)$")
+    threshold: Optional[str] = Field(None, min_length=3, max_length=128)
+    description: Optional[str] = Field(None, min_length=3)
+

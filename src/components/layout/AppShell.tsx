@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { NotificationDrawer } from '../common/NotificationDrawer';
+import { LoadingSpinner } from '../common/LoadingSpinner';
+import { useAuth } from '../../context/AuthContext';
+import { LoginPage } from '../../pages/LoginPage';
 import type { PageId } from '../../types';
 
 // Pages
@@ -19,6 +22,7 @@ import { IntegrationsPage } from '../../pages/IntegrationsPage';
 import { SettingsPage } from '../../pages/SettingsPage';
 
 export const AppShell: React.FC = () => {
+  const { user, isLoading } = useAuth();
   const [activePage, setActivePage] = useState<PageId>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -36,6 +40,26 @@ export const AppShell: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--bg-secondary)',
+        }}
+      >
+        <LoadingSpinner minHeight="100vh" message="Verifying CyberShield SOC security session..." />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage />;
+  }
 
   const renderActivePage = () => {
     switch (activePage) {

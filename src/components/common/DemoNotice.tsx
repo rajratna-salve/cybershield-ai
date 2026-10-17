@@ -1,12 +1,18 @@
 import React from 'react';
-import { ShieldAlert, Info } from 'lucide-react';
+import { ShieldAlert, Database, Info } from 'lucide-react';
 import { DEMO_DATA_TAG } from '../../data/mockData';
 
 interface DemoNoticeProps {
   customMessage?: string;
+  isLiveApi?: boolean;
+  endpointInfo?: string;
 }
 
-export const DemoNotice: React.FC<DemoNoticeProps> = ({ customMessage }) => {
+export const DemoNotice: React.FC<DemoNoticeProps> = ({
+  customMessage,
+  isLiveApi = false,
+  endpointInfo,
+}) => {
   return (
     <div className="demo-banner">
       <div className="demo-banner-left">
@@ -18,9 +24,27 @@ export const DemoNotice: React.FC<DemoNoticeProps> = ({ customMessage }) => {
             'Simulated Security Operations Environment for Portfolio & Architecture Review. Not connected to a live physical enterprise network.'}
         </span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--color-primary)', fontSize: '0.75rem', fontWeight: 600 }}>
-        <Info size={14} />
-        <span>Deterministic Rules Sandbox</span>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.4rem',
+          color: isLiveApi ? '#16A34A' : 'var(--color-primary)',
+          fontSize: '0.75rem',
+          fontWeight: 600,
+        }}
+      >
+        {isLiveApi ? (
+          <>
+            <Database size={14} />
+            <span>{endpointInfo || 'FastAPI + SQLite Active'}</span>
+          </>
+        ) : (
+          <>
+            <Info size={14} />
+            <span>Deterministic Rules Sandbox</span>
+          </>
+        )}
       </div>
     </div>
   );

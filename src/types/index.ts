@@ -16,6 +16,40 @@ export type PageId =
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
+export type UserRole = 'admin' | 'security_analyst' | 'viewer';
+
+export function normalizeUserRole(role?: string): UserRole {
+  if (!role) return 'viewer';
+  const clean = role.trim().toLowerCase().replace(/-/g, '_').replace(/ /g, '_');
+  if (['admin', 'administrator', 'project_owner', 'owner'].includes(clean)) return 'admin';
+  if (
+    [
+      'security_analyst',
+      'analyst',
+      'soc_analyst',
+      'soc_lead',
+      'soc_operator',
+      'incident_commander',
+      'commander',
+      'investigator',
+    ].includes(clean)
+  )
+    return 'security_analyst';
+  return 'viewer';
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  fullName: string;
+  role: string;
+  isActive: boolean;
+  lastLoginAt?: string | null;
+  createdAt?: string;
+}
+
+
 export interface SecurityEvent {
   id: string;
   timestamp: string;
@@ -46,11 +80,21 @@ export interface DetectionRule {
   threshold: string;
 }
 
+export interface IncidentNote {
+  id: string;
+  incidentId: string;
+  authorName: string;
+  authorRole: string;
+  content: string;
+  noteType: 'investigation_note' | 'status_change';
+  createdAt: string;
+}
+
 export interface Incident {
   id: string;
   title: string;
   severity: Severity;
-  status: 'new' | 'investigating' | 'contained' | 'resolved' | 'false-positive';
+  status: 'new' | 'investigating' | 'contained' | 'resolved' | 'false-positive' | 'false_positive';
   assignee: {
     name: string;
     avatar: string;
@@ -62,6 +106,7 @@ export interface Incident {
   mitreTactic: string;
   affectedAsset: string;
   summary: string;
+  notes?: IncidentNote[];
 }
 
 export interface IntelligenceIOC {

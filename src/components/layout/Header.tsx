@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Menu,
   Search,
@@ -6,9 +6,12 @@ import {
   CheckCircle2,
   ShieldCheck,
   ChevronDown,
+  LogOut,
 } from 'lucide-react';
 import type { PageId } from '../../types';
 import { MOCK_ALERTS } from '../../data/mockData';
+import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 
 interface HeaderProps {
   activePage: PageId;
@@ -88,9 +91,26 @@ export const Header: React.FC<HeaderProps> = ({
   searchQuery,
   onSearchChange,
 }) => {
+  const { user, logout } = useAuth();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [isBackendHealthy, setIsBackendHealthy] = useState<boolean | null>(null);
   const meta = PAGE_METADATA[activePage];
   const unreadAlertsCount = MOCK_ALERTS.filter((a) => a.status === 'dispatched').length;
+
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .getHealth()
+      .then((res) => {
+        if (isMounted) setIsBackendHealthy(res.status === 'ok');
+      })
+      .catch(() => {
+        if (isMounted) setIsBackendHealthy(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   return (
     <header
@@ -187,24 +207,28 @@ export const Header: React.FC<HeaderProps> = ({
             gap: '0.45rem',
             padding: '0.35rem 0.75rem',
             borderRadius: 'var(--radius-full)',
-            backgroundColor: '#F0FDF4',
-            border: '1px solid #DCFCE7',
+            backgroundColor: isBackendHealthy === false ? '#FFFBEB' : '#F0FDF4',
+            border: isBackendHealthy === false ? '1px solid #FEF3C7' : '1px solid #DCFCE7',
             fontSize: '0.725rem',
             fontWeight: 600,
-            color: '#16A34A',
+            color: isBackendHealthy === false ? '#D97706' : '#16A34A',
           }}
           className="header-status-pill"
+          title={isBackendHealthy === false ? 'FastAPI backend unreachable' : 'FastAPI + SQLite operational'}
         >
           <span
             style={{
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              backgroundColor: '#16A34A',
-              boxShadow: '0 0 0 2px rgba(22, 163, 74, 0.2)',
+              backgroundColor: isBackendHealthy === false ? '#D97706' : '#16A34A',
+              boxShadow:
+                isBackendHealthy === false
+                  ? '0 0 0 2px rgba(217, 119, 6, 0.2)'
+                  : '0 0 0 2px rgba(22, 163, 74, 0.2)',
             }}
           />
-          <span>SOC Operational</span>
+          <span>{isBackendHealthy === false ? 'API Offline' : 'SOC Operational'}</span>
         </div>
 
         {/* Notification Bell */}
@@ -272,14 +296,14 @@ export const Header: React.FC<HeaderProps> = ({
                 border: '1px solid #BFDBFE',
               }}
             >
-              R
+              {(user?.fullName || user?.username || 'R').charAt(0).toUpperCase()}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }} className="header-user-text">
               <span style={{ fontSize: '0.775rem', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.2 }}>
-                Rajratna
+                {user?.fullName || user?.username || 'Rajratna'}
               </span>
               <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
-                Project Owner
+                {user?.role || 'Project Owner'}
               </span>
             </div>
             <ChevronDown size={14} color="var(--text-secondary)" />
@@ -301,9 +325,14 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setProfileDropdownOpen(false)}
             >
               <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--border-color)', marginBottom: '0.35rem' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>Rajratna</div>
+                <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                  {user?.fullName || user?.username || 'Rajratna'}
+                </div>
                 <div style={{ fontSize: '0.725rem', color: 'var(--text-secondary)' }}>
-                  Role: Project Owner
+                  {user?.email || 'rajratna@corp.local'}
+                </div>
+                <div style={{ fontSize: '0.725rem', color: 'var(--color-primary)', fontWeight: 600, marginTop: '0.15rem' }}>
+                  Role: {user?.role || 'Project Owner'}
                 </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
@@ -313,8 +342,38 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0.5rem', fontSize: '0.775rem', color: 'var(--text-secondary)' }}>
                   <CheckCircle2 size={14} color="#16A34A" />
-                  <span>Session Key: Valid (23h rem.)</span>
+                  <span>Session Key: Valid (JWT)</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setProfileDropdownOpen(false);
+                    logout();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    width: '100%',
+                    padding: '0.45rem 0.5rem',
+                    borderRadius: 'var(--radius-sm)',
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    color: '#DC2626',
+                    fontSize: '0.775rem',
+                    fontWeight: 600,
+                    marginTop: '0.35rem',
+                    borderTop: '1px solid var(--border-color)',
+                    textAlign: 'left',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FEF2F2')}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                >
+                  <LogOut size={14} />
+                  <span>Sign Out</span>
+                </button>
               </div>
             </div>
           )}

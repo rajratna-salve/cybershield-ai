@@ -16,6 +16,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import type { PageId } from '../../types';
+import { useAuth } from '../../context/AuthContext';
+
 
 interface SidebarProps {
   activePage: PageId;
@@ -38,6 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   onCloseMobile,
 }) => {
+  const { user, role } = useAuth();
   const mainNavItems: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'events', label: 'Security Events', icon: Activity, badge: 'Live' },
@@ -357,17 +360,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               width: '32px',
               height: '32px',
               borderRadius: '50%',
-              backgroundColor: '#DBEAFE',
-              color: 'var(--color-primary)',
+              backgroundColor: role === 'admin' ? '#EEF2FF' : role === 'security_analyst' ? '#DBEAFE' : '#F1F5F9',
+              color: role === 'admin' ? '#4F46E5' : role === 'security_analyst' ? 'var(--color-primary)' : '#475569',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontWeight: 700,
               fontSize: '0.75rem',
-              border: '1px solid var(--color-primary-border)',
+              border: role === 'admin' ? '1px solid #C7D2FE' : role === 'security_analyst' ? '1px solid var(--color-primary-border)' : '1px solid var(--border-color)',
             }}
           >
-            R
+            {(user?.fullName || user?.username || 'R').charAt(0).toUpperCase()}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <span
@@ -380,19 +383,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 overflow: 'hidden',
               }}
             >
-              Rajratna
+              {user?.fullName || user?.username || 'Rajratna'}
             </span>
             <span
               style={{
                 fontSize: '0.685rem',
-                color: 'var(--text-secondary)',
+                color: role === 'admin' ? '#4F46E5' : 'var(--text-secondary)',
+                fontWeight: role === 'admin' ? 600 : 500,
                 whiteSpace: 'nowrap',
               }}
             >
-              Project Owner
+              {role === 'admin' ? 'Administrator' : role === 'security_analyst' ? 'Security Analyst' : 'Viewer (Read-Only)'}
             </span>
           </div>
         </div>
+
       </aside>
     </>
   );
