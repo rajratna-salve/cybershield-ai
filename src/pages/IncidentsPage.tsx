@@ -13,6 +13,8 @@ import {
   ArrowUpDown,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
+  Bot,
 } from 'lucide-react';
 import { api, mapIncident, mapIncidentNote, ApiClientError } from '../api/client';
 import { Badge } from '../components/common/Badge';
@@ -23,6 +25,7 @@ import { ErrorMessage } from '../components/common/ErrorMessage';
 import { EmptyState } from '../components/common/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import type { Incident } from '../types';
+import type { AIIncidentAnalysisResponse } from '../types/api';
 
 interface IncidentsPageProps {
   initialStatusFilter?: string;
@@ -57,6 +60,11 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
   const [pendingStatus, setPendingStatus] = useState<string | null>(null);
   const [transitionReason, setTransitionReason] = useState('');
 
+  // AI Security Analysis state
+  const [aiAnalysis, setAiAnalysis] = useState<AIIncidentAnalysisResponse | null>(null);
+  const [isLoadingAiAnalysis, setIsLoadingAiAnalysis] = useState(false);
+  const [aiAnalysisError, setAiAnalysisError] = useState<string | null>(null);
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,6 +76,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
     setActionErrorMessage(null);
     setPendingStatus(null);
     setTransitionReason('');
+    setAiAnalysis(null);
+    setAiAnalysisError(null);
     try {
       const full = await api.getIncidentById(inc.id);
       setSelectedIncident(mapIncident(full));
@@ -75,6 +85,21 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
       // Keep existing inc as fallback
     }
   }, []);
+
+  const handleRunAiAnalysis = async () => {
+    if (!selectedIncident) return;
+    setIsLoadingAiAnalysis(true);
+    setAiAnalysisError(null);
+    try {
+      const res = await api.analyzeIncident(selectedIncident.id);
+      setAiAnalysis(res);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiClientError ? err.message : 'Failed to generate AI analysis.';
+      setAiAnalysisError(msg);
+    } finally {
+      setIsLoadingAiAnalysis(false);
+    }
+  };
 
   const fetchIncidents = useCallback(
     async (
@@ -760,6 +785,222 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               >
                 {selectedIncident.summary}
               </p>
+            </div>
+
+            {/* AI Security Analysis Section */}
+            <div
+              style={{
+                backgroundColor: '#F8FAFC',
+                border: '1px solid #E2E8F0',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.85rem 1rem',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: '#EFF6FF',
+                      color: 'var(--color-primary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      border: '1px solid #BFDBFE',
+                    }}
+                  >
+                    <Sparkles size={16} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                      AI Security Analysis Engine
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                      Deterministic rule-based correlation from SQLite database records
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleRunAiAnalysis}
+                  disabled={isLoadingAiAnalysis}
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  {isLoadingAiAnalysis ? (
+                    <>
+                      <Loader2 size={14} className="spin" />
+                      <span>Analyzing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Bot size={14} />
+                      <span>{aiAnalysis ? 'Re-run Analysis' : '🤖 AI Analysis'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {aiAnalysisError && (
+                <div
+                  style={{
+                    marginTop: '0.75rem',
+                    padding: '0.5rem 0.75rem',
+                    backgroundColor: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    borderRadius: 'var(--radius-sm)',
+                    color: '#991B1B',
+                    fontSize: '0.75rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <AlertCircle size={14} />
+                  <span>{aiAnalysisError}</span>
+                </div>
+              )}
+
+              {aiAnalysis && (
+                <div
+                  style={{
+                    marginTop: '0.85rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.75rem',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  {/* Executive Summary */}
+                  <div
+                    style={{
+                      padding: '0.75rem',
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                      lineHeight: 1.5,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.25rem' }}>
+                      Executive Summary:
+                    </div>
+                    {aiAnalysis.executive_summary}
+                  </div>
+
+                  {/* Risk Assessment & Metrics */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                      gap: '0.5rem',
+                      padding: '0.5rem',
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>Risk Level</span>
+                      <div style={{ fontWeight: 700, fontSize: '0.8rem', color: aiAnalysis.risk_assessment.risk_level === 'Critical' ? '#DC2626' : '#D97706' }}>
+                        {aiAnalysis.risk_assessment.risk_level}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>Priority</span>
+                      <div style={{ fontWeight: 600, fontSize: '0.75rem' }}>
+                        {aiAnalysis.risk_assessment.priority}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>Correlated Events</span>
+                      <div style={{ fontWeight: 600, fontSize: '0.8rem' }}>
+                        {aiAnalysis.risk_assessment.correlated_events}
+                      </div>
+                    </div>
+                    <div>
+                      <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>Asset</span>
+                      <div style={{ fontWeight: 600, fontSize: '0.75rem' }}>
+                        {aiAnalysis.affected_assets.join(', ') || 'N/A'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* MITRE ATT&CK Mapping */}
+                  {aiAnalysis.mitre_mapping.length > 0 && (
+                    <div
+                      style={{
+                        padding: '0.65rem',
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: '0.75rem', color: 'var(--text-main)', marginBottom: '0.35rem' }}>
+                        MITRE ATT&CK Correlation:
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                        {aiAnalysis.mitre_mapping.map((m, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              padding: '0.15rem 0.45rem',
+                              borderRadius: 'var(--radius-sm)',
+                              backgroundColor: '#EFF6FF',
+                              color: 'var(--color-primary)',
+                              fontSize: '0.725rem',
+                              fontWeight: 600,
+                              border: '1px solid #BFDBFE',
+                            }}
+                          >
+                            📌 {m.technique_id} — {m.technique_name} ({m.source})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Recommended Actions */}
+                  {aiAnalysis.recommended_actions.length > 0 && (
+                    <div
+                      style={{
+                        padding: '0.65rem',
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: '0.75rem', color: 'var(--text-main)', marginBottom: '0.25rem' }}>
+                        Recommended Actions:
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {aiAnalysis.recommended_actions.map((act, idx) => (
+                          <li key={idx} style={{ marginBottom: '0.2rem' }}>
+                            {act}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Evidence summary footer */}
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Evidence: {aiAnalysis.evidence_citations.related_events_count} events · {aiAnalysis.evidence_citations.related_indicators_count} threat indicators</span>
+                    <span>Advisory only</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Visual Lifecycle Stepper */}

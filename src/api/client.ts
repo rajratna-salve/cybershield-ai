@@ -41,6 +41,9 @@ import type {
   ThreatIndicatorQueryParams,
   ThreatIndicatorCreatePayload,
   ThreatIndicatorUpdatePayload,
+  AIIncidentAnalysisResponse,
+  AIEventAnalysisResponse,
+  InvestigationPlaybookResponse,
 } from '../types/api';
 
 import type {
@@ -770,5 +773,43 @@ export const api = {
       }
     );
   },
-};
 
+  /**
+   * AI Analysis APIs (Deterministic, Rule-Based Security Analysis Engine)
+   */
+  async analyzeIncident(
+    incidentId: string,
+    signal?: AbortSignal
+  ): Promise<AIIncidentAnalysisResponse> {
+    return request<AIIncidentAnalysisResponse>(
+      `/api/ai/analyze-incident/${encodeURIComponent(incidentId)}`,
+      {
+        method: 'POST',
+        signal,
+      }
+    );
+  },
+
+  async analyzeEvent(
+    eventId: string,
+    signal?: AbortSignal
+  ): Promise<AIEventAnalysisResponse> {
+    return request<AIEventAnalysisResponse>(
+      `/api/ai/analyze-event/${encodeURIComponent(eventId)}`,
+      {
+        method: 'POST',
+        signal,
+      }
+    );
+  },
+
+  async getPlaybook(
+    ruleCode: string,
+    signal?: AbortSignal
+  ): Promise<InvestigationPlaybookResponse> {
+    return request<InvestigationPlaybookResponse>(
+      `/api/ai/investigation-playbook/${encodeURIComponent(ruleCode)}`,
+      { signal }
+    );
+  },
+};

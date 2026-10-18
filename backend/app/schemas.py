@@ -441,3 +441,153 @@ class ThreatIntelligenceLookupResponse(BaseModel):
     reputation_summary: str
     is_simulated: bool = True
 
+
+# ---------------------------------------------------------------------------
+# AI Analysis (Rule-Based Security Analysis Engine) Response Schemas
+# ---------------------------------------------------------------------------
+
+class AIRiskAssessment(BaseModel):
+    """Severity and risk context for an analyzed entity."""
+    severity: str
+    risk_level: str
+    risk_description: str
+    priority: str
+    status: str
+    correlated_events: int = 0
+
+
+class AIMitreMapping(BaseModel):
+    """MITRE ATT&CK technique mapping sourced from detection rule metadata."""
+    technique_id: str
+    technique_name: str
+    source: str
+
+
+class AITimelineEntry(BaseModel):
+    """Chronological entry in an incident or event timeline."""
+    timestamp: str
+    event: str
+    detail: str
+
+
+class AIEventCitation(BaseModel):
+    """Reference to a stored security event used as evidence."""
+    event_id: str
+    timestamp: Optional[str] = None
+    event_type: str
+    source_ip: str
+    severity: str
+
+
+class AIIndicatorCitation(BaseModel):
+    """Reference to a stored threat indicator used as evidence."""
+    indicator_id: str
+    type: str
+    value: str
+    threat_score: int
+    adversary: Optional[str] = None
+
+
+class AIEvidenceCitations(BaseModel):
+    """Collected evidence citations supporting the analysis."""
+    related_events_count: int = 0
+    related_events: List[AIEventCitation] = Field(default_factory=list)
+    related_indicators_count: int = 0
+    related_indicators: List[AIIndicatorCitation] = Field(default_factory=list)
+    investigation_notes_count: int = 0
+
+
+class AIIncidentAnalysisResponse(BaseModel):
+    """Structured analysis report for a security incident."""
+    analysis_type: str = "Rule-Based Security Analysis"
+    incident_id: str
+    generated_at: str
+    executive_summary: str
+    risk_assessment: AIRiskAssessment
+    affected_assets: List[str]
+    mitre_mapping: List[AIMitreMapping] = Field(default_factory=list)
+    timeline: List[AITimelineEntry] = Field(default_factory=list)
+    evidence_citations: AIEvidenceCitations
+    recommended_actions: List[str] = Field(default_factory=list)
+    disclaimer: str
+
+
+class AIEventMatchingRule(BaseModel):
+    """Detection rule that matches an analyzed event."""
+    rule_id: str
+    code: str
+    name: str
+    severity: str
+    mitre_id: str
+    mitre_name: str
+    description: str
+
+
+class AIEventIndicator(BaseModel):
+    """Threat indicator related to an analyzed event."""
+    indicator_id: str
+    type: str
+    value: str
+    threat_score: int
+    adversary: Optional[str] = None
+    confidence: Optional[str] = None
+
+
+class AIEventRelatedIncident(BaseModel):
+    """Incident related to an analyzed event."""
+    incident_id: str
+    title: str
+    severity: str
+    status: str
+
+
+class AIThreatAssessment(BaseModel):
+    """Threat context for a single security event."""
+    severity: str
+    risk_level: str
+    risk_description: str
+    event_type: str
+    source_ip: str
+    destination_ip: str
+    port: int
+    protocol: str
+    status: str
+    mitre_tactic: str = "Unassigned"
+
+
+class AIEventAnalysisResponse(BaseModel):
+    """Structured analysis report for a single security event."""
+    analysis_type: str = "Rule-Based Security Analysis"
+    event_id: str
+    generated_at: str
+    event_context: str
+    threat_assessment: AIThreatAssessment
+    matching_rules: List[AIEventMatchingRule] = Field(default_factory=list)
+    related_indicators: List[AIEventIndicator] = Field(default_factory=list)
+    related_incidents: List[AIEventRelatedIncident] = Field(default_factory=list)
+    suggested_next_steps: List[str] = Field(default_factory=list)
+    disclaimer: str
+
+
+class AIPlaybookSteps(BaseModel):
+    """Structured investigation playbook steps."""
+    containment: List[str] = Field(default_factory=list)
+    investigation: List[str] = Field(default_factory=list)
+    eradication: List[str] = Field(default_factory=list)
+    recovery: List[str] = Field(default_factory=list)
+
+
+class InvestigationPlaybookResponse(BaseModel):
+    """Investigation playbook for a specific detection rule."""
+    analysis_type: str = "Rule-Based Security Analysis"
+    generated_at: str
+    rule_code: str
+    rule_name: str
+    description: str
+    mitre_id: str
+    mitre_name: str
+    rule_status: str = "unknown"
+    total_triggers: int = 0
+    playbook_steps: AIPlaybookSteps
+    disclaimer: str
+

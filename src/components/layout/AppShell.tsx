@@ -28,6 +28,10 @@ export const AppShell: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [incidentNavParams, setIncidentNavParams] = useState<{
+    statusFilter?: string;
+    incidentId?: string;
+  } | null>(null);
 
   // Global keyboard shortcut: Ctrl+K or Cmd+K
   useEffect(() => {
@@ -61,11 +65,6 @@ export const AppShell: React.FC = () => {
   if (!user) {
     return <LoginPage />;
   }
-
-  const [incidentNavParams, setIncidentNavParams] = useState<{
-    statusFilter?: string;
-    incidentId?: string;
-  } | null>(null);
 
   const handleNavigate = (page: PageId, options?: { statusFilter?: string; incidentId?: string }) => {
     if (page === 'incidents' && options) {

@@ -22,6 +22,7 @@ import {
   getAuthToken,
   onUnauthorized,
   ApiClientError,
+  api,
 } from '../src/api/client.ts';
 
 import type {
@@ -32,6 +33,9 @@ import type {
   AuditLogApiResponse,
   UserApiResponse,
   ThreatIndicatorApiResponse,
+  AIIncidentAnalysisResponse,
+  AIEventAnalysisResponse,
+  InvestigationPlaybookResponse,
 } from '../src/types/api.ts';
 
 
@@ -336,6 +340,163 @@ test('mapThreatIndicator handles missing optional fields gracefully', () => {
   assert.equal(mapped.lastSeen, 'Recently');
 });
 
+test('api client exports AI analysis methods', () => {
+  assert.equal(typeof api.analyzeIncident, 'function');
+  assert.equal(typeof api.analyzeEvent, 'function');
+  assert.equal(typeof api.getPlaybook, 'function');
+});
+
+test('AI analysis response schema structure validation', () => {
+  const mockAnalysis: AIIncidentAnalysisResponse = {
+    analysis_type: 'Rule-Based Security Analysis',
+    incident_id: 'inc-001',
+    generated_at: new Date().toISOString(),
+    executive_summary: 'Observed automated brute force activity.',
+    risk_assessment: {
+      severity: 'high',
+      risk_level: 'High',
+      risk_description: 'Significant threat.',
+      priority: 'P2',
+      status: 'investigating',
+      correlated_events: 5,
+    },
+    affected_assets: ['10.0.0.5:22'],
+    mitre_mapping: [
+      {
+        technique_id: 'T1110',
+        technique_name: 'Brute Force',
+        source: 'Detection Rule CS-002',
+      },
+    ],
+    timeline: [
+      {
+        timestamp: '2026-10-18T10:00:00Z',
+        event: 'Incident Created',
+        detail: 'Triggered by SSH Brute Force rule',
+      },
+    ],
+    evidence_citations: {
+      related_events_count: 5,
+      related_events: [
+        {
+          event_id: 'evt-1',
+          timestamp: '2026-10-18T10:00:00Z',
+          event_type: 'auth_failure',
+          source_ip: '198.51.100.42',
+          severity: 'high',
+        },
+      ],
+      related_indicators_count: 1,
+      related_indicators: [
+        {
+          indicator_id: 'ioc-1',
+          type: 'ip',
+          value: '198.51.100.42',
+          threat_score: 85,
+          adversary: 'Automated Scanner',
+        },
+      ],
+      investigation_notes_count: 1,
+    },
+    recommended_actions: ['Block source IP at firewall perimeter.'],
+    disclaimer: 'Advisory only.',
+  };
+
+  assert.equal(mockAnalysis.analysis_type, 'Rule-Based Security Analysis');
+  assert.equal(mockAnalysis.incident_id, 'inc-001');
+  assert.equal(mockAnalysis.risk_assessment.risk_level, 'High');
+  assert.equal(mockAnalysis.mitre_mapping[0].technique_id, 'T1110');
+  assert.equal(mockAnalysis.evidence_citations.related_events.length, 1);
+  assert.equal(mockAnalysis.evidence_citations.related_indicators.length, 1);
+  assert.ok(mockAnalysis.recommended_actions.length > 0);
+});
+
+test('InvestigationPlaybookResponse schema structure validation', () => {
+  const mockPlaybook: InvestigationPlaybookResponse = {
+    analysis_type: 'Rule-Based Security Analysis',
+    generated_at: new Date().toISOString(),
+    rule_code: 'CS-001',
+    rule_name: 'TOR Exit Node Contact Detection',
+    description: 'Detects connections from TOR exit nodes.',
+    mitre_id: 'T1090',
+    mitre_name: 'Proxy',
+    rule_status: 'active',
+    total_triggers: 5,
+    playbook_steps: {
+      containment: ['Block the identified TOR exit node IP.'],
+      investigation: ['Identify internal communicating host.'],
+      eradication: ['Remove any unauthorized TOR client.'],
+      recovery: ['Confirm TOR traffic has ceased.'],
+    },
+    disclaimer: 'Advisory only.',
+  };
+
+  assert.equal(mockPlaybook.rule_code, 'CS-001');
+  assert.equal(mockPlaybook.mitre_id, 'T1090');
+  assert.equal(mockPlaybook.playbook_steps.containment.length, 1);
+  assert.equal(mockPlaybook.playbook_steps.investigation.length, 1);
+  assert.equal(mockPlaybook.playbook_steps.eradication.length, 1);
+  assert.equal(mockPlaybook.playbook_steps.recovery.length, 1);
+});
+
+test('AIEventAnalysisResponse schema structure validation', () => {
+  const mockEventAnalysis: AIEventAnalysisResponse = {
+    analysis_type: 'Rule-Based Security Analysis',
+    event_id: 'evt-001',
+    generated_at: new Date().toISOString(),
+    event_context: 'Outbound TCP connection to high-risk port 4444.',
+    threat_assessment: {
+      severity: 'critical',
+      risk_level: 'Critical',
+      risk_description: 'Immediate threat requiring urgent response.',
+      event_type: 'connection_attempt',
+      source_ip: '203.0.113.15',
+      destination_ip: '10.0.0.10',
+      port: 4444,
+      protocol: 'TCP',
+      status: 'blocked',
+      mitre_tactic: 'Command and Control',
+    },
+    matching_rules: [
+      {
+        rule_id: 'rule-003',
+        code: 'CS-003',
+        name: 'Cobalt Strike C2 Beacon Detection',
+        severity: 'critical',
+        mitre_id: 'T1071',
+        mitre_name: 'Application Layer Protocol',
+        description: 'Detects C2 communication.',
+      },
+    ],
+    related_indicators: [
+      {
+        indicator_id: 'ioc-001',
+        type: 'ip',
+        value: '203.0.113.15',
+        threat_score: 95,
+        adversary: 'APT29',
+        confidence: 'High',
+      },
+    ],
+    related_incidents: [
+      {
+        incident_id: 'inc-001',
+        title: 'C2 Beaconing from 203.0.113.15',
+        severity: 'critical',
+        status: 'investigating',
+      },
+    ],
+    suggested_next_steps: ['Isolate affected host', 'Revoke credentials'],
+    disclaimer: 'Advisory only.',
+  };
+
+  assert.equal(mockEventAnalysis.event_id, 'evt-001');
+  assert.equal(mockEventAnalysis.threat_assessment.risk_level, 'Critical');
+  assert.equal(mockEventAnalysis.matching_rules[0].code, 'CS-003');
+  assert.equal(mockEventAnalysis.related_indicators[0].threat_score, 95);
+  assert.equal(mockEventAnalysis.suggested_next_steps.length, 2);
+});
+
 
 // Live backend contract tests (connecting to http://127.0.0.1:8000 when active)
 test('Live Backend API contract verification', async (t) => {
@@ -505,6 +666,27 @@ test('Live Backend API contract verification', async (t) => {
 
   await t.test('GET /api/events/non-existent-id returns 404 for authenticated user', async () => {
     const res = await fetch(`${baseUrl}/api/events/non-existent-id-000`, { headers: authHeaders });
+    assert.equal(res.status, 404);
+  });
+
+  await t.test('GET /api/ai/investigation-playbook/CS-001 returns 200 with playbook steps', async () => {
+    const res = await fetch(`${baseUrl}/api/ai/investigation-playbook/CS-001`, { headers: authHeaders });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.rule_code, 'CS-001');
+    assert.ok(data.playbook_steps.containment.length > 0);
+  });
+
+  await t.test('GET /api/ai/investigation-playbook/UNKNOWN-999 returns 404', async () => {
+    const res = await fetch(`${baseUrl}/api/ai/investigation-playbook/UNKNOWN-999`, { headers: authHeaders });
+    assert.equal(res.status, 404);
+  });
+
+  await t.test('POST /api/ai/analyze-incident/non-existent-id returns 404', async () => {
+    const res = await fetch(`${baseUrl}/api/ai/analyze-incident/non-existent-id`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
     assert.equal(res.status, 404);
   });
 });

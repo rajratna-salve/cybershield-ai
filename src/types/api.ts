@@ -314,3 +314,139 @@ export interface ThreatIndicatorUpdatePayload {
   confidence?: 'Confirmed' | 'High' | 'Medium' | 'Low';
   description?: string;
 }
+
+// ---------------------------------------------------------------------------
+// AI Analysis (Rule-Based Security Analysis Engine) API Types
+// ---------------------------------------------------------------------------
+
+export interface AIRiskAssessment {
+  severity: string;
+  risk_level: string;
+  risk_description: string;
+  priority: string;
+  status: string;
+  correlated_events: number;
+}
+
+export interface AIMitreMapping {
+  technique_id: string;
+  technique_name: string;
+  source: string;
+}
+
+export interface AITimelineEntry {
+  timestamp: string;
+  event: string;
+  detail: string;
+}
+
+export interface AIEventCitation {
+  event_id: string;
+  timestamp?: string | null;
+  event_type: string;
+  source_ip: string;
+  severity: string;
+}
+
+export interface AIIndicatorCitation {
+  indicator_id: string;
+  type: string;
+  value: string;
+  threat_score: number;
+  adversary?: string | null;
+}
+
+export interface AIEvidenceCitations {
+  related_events_count: number;
+  related_events: AIEventCitation[];
+  related_indicators_count: number;
+  related_indicators: AIIndicatorCitation[];
+  investigation_notes_count: number;
+}
+
+export interface AIIncidentAnalysisResponse {
+  analysis_type: string;
+  incident_id: string;
+  generated_at: string;
+  executive_summary: string;
+  risk_assessment: AIRiskAssessment;
+  affected_assets: string[];
+  mitre_mapping: AIMitreMapping[];
+  timeline: AITimelineEntry[];
+  evidence_citations: AIEvidenceCitations;
+  recommended_actions: string[];
+  disclaimer: string;
+}
+
+export interface AIThreatAssessment {
+  severity: string;
+  risk_level: string;
+  risk_description: string;
+  event_type: string;
+  source_ip: string;
+  destination_ip: string;
+  port: number;
+  protocol: string;
+  status: string;
+  mitre_tactic: string;
+}
+
+export interface AIEventMatchingRule {
+  rule_id: string;
+  code: string;
+  name: string;
+  severity: string;
+  mitre_id: string;
+  mitre_name: string;
+  description: string;
+}
+
+export interface AIEventIndicator {
+  indicator_id: string;
+  type: string;
+  value: string;
+  threat_score: number;
+  adversary?: string | null;
+  confidence?: string | null;
+}
+
+export interface AIEventRelatedIncident {
+  incident_id: string;
+  title: string;
+  severity: string;
+  status: string;
+}
+
+export interface AIEventAnalysisResponse {
+  analysis_type: string;
+  event_id: string;
+  generated_at: string;
+  event_context: string;
+  threat_assessment: AIThreatAssessment;
+  matching_rules: AIEventMatchingRule[];
+  related_indicators: AIEventIndicator[];
+  related_incidents: AIEventRelatedIncident[];
+  suggested_next_steps: string[];
+  disclaimer: string;
+}
+
+export interface AIPlaybookSteps {
+  containment: string[];
+  investigation: string[];
+  eradication: string[];
+  recovery: string[];
+}
+
+export interface InvestigationPlaybookResponse {
+  analysis_type: string;
+  generated_at: string;
+  rule_code: string;
+  rule_name: string;
+  description: string;
+  mitre_id: string;
+  mitre_name: string;
+  rule_status: string;
+  total_triggers: number;
+  playbook_steps: AIPlaybookSteps;
+  disclaimer: string;
+}
