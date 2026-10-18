@@ -11,6 +11,7 @@ import {
   Terminal,
   Eye,
   Send,
+  RefreshCw,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -63,19 +64,31 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
   const [incidentStats, setIncidentStats] = useState<Record<string, number>>({});
 
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const isFetchingRef = useRef(false);
+  const isTabVisibleRef = useRef(true);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchDashboardData = useCallback(async () => {
+  const fetchDashboardData = useCallback(async (isBackground = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+
+    if (!isBackground) {
+      setIsLoading(true);
+      setError(null);
+    } else {
+      setIsRefreshing(true);
+    }
+
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
     const controller = new AbortController();
     abortControllerRef.current = controller;
-
-    setIsLoading(true);
-    setError(null);
 
     try {
       const [healthRes, eventsRes, rulesRes, incidentsRes, statsRes] = await Promise.all([
@@ -92,21 +105,81 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
       setDetectionRules(rulesRes.map(mapDetectionRule));
       setIncidents(incidentsRes.map(mapIncident));
       setIncidentStats(statsRes);
-      setIsLoading(false);
+      setLastUpdated(new Date().toLocaleTimeString());
+      setError(null);
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setIsLoading(false);
       const msg =
         err instanceof ApiClientError
           ? err.message
           : 'Could not connect to FastAPI overview endpoints.';
       setError(msg);
+    } finally {
+      isFetchingRef.current = false;
+      setIsLoading(false);
+      setIsRefreshing(false);
     }
   }, []);
 
+  // Initial load
   useEffect(() => {
-    fetchDashboardData();
+    fetchDashboardData(false);
   }, [fetchDashboardData]);
+
+  // Periodic sequential refresh (every 15s when tab is active and visible)
+  useEffect(() => {
+    let isMounted = true;
+
+    const scheduleNextRefresh = () => {
+      if (!isMounted) return;
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+
+      pollTimerRef.current = setTimeout(async () => {
+        if (isMounted && isTabVisibleRef.current) {
+          await fetchDashboardData(true);
+        }
+        if (isMounted) {
+          scheduleNextRefresh();
+        }
+      }, 15000);
+    };
+
+    scheduleNextRefresh();
+
+    return () => {
+      isMounted = false;
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    };
+  }, [fetchDashboardData]);
+
+  // Visibility change listener: pause when hidden, refresh when returning
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      const isVisible = !document.hidden;
+      isTabVisibleRef.current = isVisible;
+      if (isVisible) {
+        fetchDashboardData(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchDashboardData]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+      }
+    };
+  }, []);
+
 
   const handleQuickAiAsk = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,8 +252,72 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
       {/* Main Dashboard Content */}
       {!isLoading && !error && (
         <>
+          {/* Live Status Bar & Refresh Trigger */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              padding: '0.6rem 1rem',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.8rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  fontWeight: 600,
+                  color: '#059669',
+                }}
+              >
+                <span
+                  style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    backgroundColor: '#10B981',
+                    display: 'inline-block',
+                  }}
+                />
+                Live SOC Telemetry (15s polling)
+              </span>
+              {lastUpdated && <span>• Last updated: {lastUpdated}</span>}
+            </div>
+
+            <button
+              onClick={() => fetchDashboardData(true)}
+              className="btn btn-secondary btn-sm"
+              title="Refresh dashboard metrics"
+              disabled={isRefreshing || isLoading}
+            >
+              <RefreshCw
+                size={13}
+                style={{
+                  animation: isRefreshing ? 'spin 1s linear infinite' : 'none',
+                  marginRight: '0.35rem',
+                }}
+              />
+              <span>Refresh Metrics</span>
+            </button>
+          </div>
+
           {/* 4 Interactive Metric Cards */}
           <div className="grid-4">
+
             <MetricCard
               title="Total Security Events"
               value={totalEventCount.toLocaleString()}

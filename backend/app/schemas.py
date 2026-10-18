@@ -373,3 +373,71 @@ class DetectionRuleUpdateRequest(BaseModel):
     threshold: Optional[str] = Field(None, min_length=3, max_length=128)
     description: Optional[str] = Field(None, min_length=3)
 
+
+class ThreatIndicatorResponse(BaseModel):
+    """Curated Threat Intelligence Indicator representation."""
+    id: str
+    indicator_type: str
+    value: str
+    threat_score: int
+    adversary: Optional[str] = None
+    confidence: str
+    status: str
+    source: str
+    tags: Optional[str] = None
+    description: Optional[str] = None
+    created_at: datetime
+    last_seen_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ThreatIndicatorCreateRequest(BaseModel):
+    """Payload to provision a new curated/simulated threat indicator."""
+    model_config = ConfigDict(extra="forbid")
+    indicator_type: str = Field(..., pattern="^(ip|domain|hash|cve)$")
+    value: str = Field(..., min_length=2, max_length=256)
+    threat_score: int = Field(70, ge=0, le=100)
+    adversary: Optional[str] = Field(None, max_length=128)
+    confidence: Optional[str] = Field("High", pattern="^(Confirmed|High|Medium|Low)$")
+    status: Optional[str] = Field("active", pattern="^(active|monitoring|blocked|retired)$")
+    source: Optional[str] = Field("Simulated Threat Intelligence Feed", max_length=128)
+    tags: Optional[str] = Field(None, max_length=256)
+    description: Optional[str] = None
+
+    @field_validator("value")
+    @classmethod
+    def normalize_value(cls, v: str) -> str:
+        clean = v.strip().lower().replace("[.]", ".").replace(" ", "")
+        if not clean:
+            raise ValueError("Indicator value cannot be empty.")
+        return clean
+
+
+class ThreatIndicatorUpdateRequest(BaseModel):
+    """Payload to update status or details of a threat indicator."""
+    model_config = ConfigDict(extra="forbid")
+    status: Optional[str] = Field(None, pattern="^(active|monitoring|blocked|retired)$")
+    threat_score: Optional[int] = Field(None, ge=0, le=100)
+    confidence: Optional[str] = Field(None, pattern="^(Confirmed|High|Medium|Low)$")
+    description: Optional[str] = None
+
+
+class PaginatedThreatIndicatorsResponse(BaseModel):
+    """Paginated list of threat intelligence indicators."""
+    items: List[ThreatIndicatorResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    is_simulated: bool = True
+
+
+class ThreatIntelligenceLookupResponse(BaseModel):
+    """Reputation lookup result for a query indicator."""
+    query: str
+    found: bool
+    indicator: Optional[ThreatIndicatorResponse] = None
+    reputation_summary: str
+    is_simulated: bool = True
+

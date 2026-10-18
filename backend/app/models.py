@@ -212,3 +212,30 @@ class RevokedToken(Base):
         nullable=False,
     )
     expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ThreatIndicator(Base):
+    """
+    Curated Threat Intelligence Indicator (IOC) model.
+    Stores simulated/curated indicators with source, type, confidence, and provenance.
+    Strictly isolated from external networks unless a real integration is configured.
+    """
+
+    __tablename__ = "threat_indicators"
+
+    id = Column(String(64), primary_key=True, index=True)
+    indicator_type = Column(String(32), nullable=False, index=True)  # ip, domain, hash, cve
+    value = Column(String(256), unique=True, nullable=False, index=True)
+    threat_score = Column(Integer, default=70, nullable=False)
+    adversary = Column(String(128), nullable=True)
+    confidence = Column(String(32), default="High", nullable=False)  # Confirmed, High, Medium, Low
+    status = Column(String(32), default="active", nullable=False, index=True)  # active, monitoring, blocked, retired
+    source = Column(String(128), default="Simulated Threat Intelligence Feed", nullable=False)
+    tags = Column(String(256), nullable=True)  # Comma-separated tags
+    description = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)

@@ -35,6 +35,12 @@ import type {
   UserQueryParams,
   DetectionRuleCreatePayload,
   DetectionRuleUpdatePayload,
+  ThreatIndicatorApiResponse,
+  PaginatedThreatIndicatorsApiResponse,
+  ThreatIntelligenceLookupApiResponse,
+  ThreatIndicatorQueryParams,
+  ThreatIndicatorCreatePayload,
+  ThreatIndicatorUpdatePayload,
 } from '../types/api';
 
 import type {
@@ -44,7 +50,9 @@ import type {
   IncidentNote,
   AuditLogEntry,
   AuthUser,
+  IntelligenceIOC,
 } from '../types';
+
 
 // Read from Vite environment with safe local default fallback
 export const API_BASE_URL = (
@@ -326,6 +334,37 @@ export function mapUser(item: UserApiResponse): AuthUser {
     createdAt: item.created_at,
   };
 }
+
+export function mapThreatIndicator(res: ThreatIndicatorApiResponse): IntelligenceIOC {
+  const tagsList = res.tags
+    ? res.tags.split(',').map((t) => t.trim()).filter(Boolean)
+    : [];
+
+  let formattedLastSeen = 'Recently';
+  if (res.last_seen_at) {
+    try {
+      const dt = new Date(res.last_seen_at);
+      if (!isNaN(dt.getTime())) {
+        formattedLastSeen = dt.toLocaleTimeString();
+      }
+    } catch {
+      // fallback
+    }
+  }
+
+  return {
+    id: res.id,
+    type: res.indicator_type,
+    indicator: res.value,
+    threatScore: res.threat_score,
+    adversary: res.adversary || 'Unknown Threat Actor',
+    confidence: res.confidence,
+    lastSeen: formattedLastSeen,
+    status: res.status,
+    tags: tagsList,
+  };
+}
+
 
 // ---------------------------------------------------------------------------
 // API Methods
@@ -674,6 +713,59 @@ export const api = {
       `/api/detection-rules/${encodeURIComponent(ruleId)}`,
       {
         method: 'DELETE',
+        signal,
+      }
+    );
+  },
+
+  /**
+   * Threat Intelligence APIs
+   */
+  async getThreatIndicators(
+    params: ThreatIndicatorQueryParams = {},
+    signal?: AbortSignal
+  ): Promise<PaginatedThreatIndicatorsApiResponse> {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.pageSize) qs.set('page_size', String(params.pageSize));
+    if (params.indicatorType) qs.set('indicator_type', params.indicatorType);
+    if (params.status) qs.set('status', params.status);
+    if (params.search) qs.set('search', params.search);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request<PaginatedThreatIndicatorsApiResponse>(`/api/threat-intel/indicators${query}`, { signal });
+  },
+
+  async lookupThreatIndicator(
+    queryVal: string,
+    signal?: AbortSignal
+  ): Promise<ThreatIntelligenceLookupApiResponse> {
+    const qs = new URLSearchParams({ query: queryVal });
+    return request<ThreatIntelligenceLookupApiResponse>(`/api/threat-intel/lookup?${qs.toString()}`, { signal });
+  },
+
+  async createThreatIndicator(
+    payload: ThreatIndicatorCreatePayload,
+    signal?: AbortSignal
+  ): Promise<ThreatIndicatorApiResponse> {
+    return request<ThreatIndicatorApiResponse>('/api/threat-intel/indicators', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  async updateThreatIndicatorStatus(
+    indicatorId: string,
+    payload: ThreatIndicatorUpdatePayload,
+    signal?: AbortSignal
+  ): Promise<ThreatIndicatorApiResponse> {
+    return request<ThreatIndicatorApiResponse>(
+      `/api/threat-intel/indicators/${encodeURIComponent(indicatorId)}/status`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
         signal,
       }
     );

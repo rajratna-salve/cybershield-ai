@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Globe2,
   Search,
@@ -9,6 +9,7 @@ import {
   Ban,
   Check,
 } from 'lucide-react';
+import { api, mapThreatIndicator } from '../api/client';
 import { MOCK_IOCS } from '../data/mockData';
 import { DemoNotice } from '../components/common/DemoNotice';
 import type { IntelligenceIOC } from '../types';
@@ -18,22 +19,64 @@ export const ThreatIntelligencePage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupResult, setLookupResult] = useState<string | null>(null);
+  const [isLookingUp, setIsLookingUp] = useState(false);
   const [iocs, setIocs] = useState<IntelligenceIOC[]>(MOCK_IOCS);
 
-  const handleLookup = (e: React.FormEvent) => {
+  // Load curated indicators from backend on mount with fallback
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .getThreatIndicators()
+      .then((res) => {
+        if (isMounted && res.items.length > 0) {
+          setIocs(res.items.map(mapThreatIndicator));
+        }
+      })
+      .catch(() => {
+        // Fallback to local curated mock data if backend unavailable
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lookupQuery.trim()) return;
 
-    // Simulate instant threat intelligence feed lookup
-    setLookupResult(
-      `Reputation Report for "${lookupQuery}": Classified MALICIOUS (Risk Score 96/100). Correlated with Cozy Bear / APT29 infrastructure. Active command-and-control signatures observed in 4 international sensor nodes within past 48 hours.`
-    );
+    setIsLookingUp(true);
+    try {
+      const res = await api.lookupThreatIndicator(lookupQuery.trim());
+      setLookupResult(res.reputation_summary);
+    } catch {
+      // Fallback simulated local lookup
+      const clean = lookupQuery.trim().toLowerCase().replace('[.]', '.');
+      const localMatch = iocs.find(
+        (i) => i.indicator.toLowerCase().replace('[.]', '.') === clean
+      );
+      if (localMatch) {
+        setLookupResult(
+          `Simulated Reputation for "${lookupQuery}": Classified ${localMatch.status.toUpperCase()} (Risk Score ${localMatch.threatScore}/100). Correlated with ${localMatch.adversary}. Confidence: ${localMatch.confidence}. (Local Synthetic Feed).`
+        );
+      } else {
+        setLookupResult(
+          `No matching malicious reputation records found in simulated threat feed for "${lookupQuery}".`
+        );
+      }
+    } finally {
+      setIsLookingUp(false);
+    }
   };
 
-  const handleBlockIOC = (id: string) => {
+  const handleBlockIOC = async (id: string) => {
     setIocs((prev) =>
       prev.map((item) => (item.id === id ? { ...item, status: 'blocked' } : item))
     );
+    try {
+      await api.updateThreatIndicatorStatus(id, { status: 'blocked' });
+    } catch {
+      // Retain optimistic state update
+    }
   };
 
   const filteredIocs = iocs.filter((ioc) => {
@@ -47,7 +90,10 @@ export const ThreatIntelligencePage: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <DemoNotice customMessage="Threat Intelligence IOC feeds synthesized from simulated global MISP, AlienVault OTX, and MITRE feeds." />
+      <DemoNotice
+        customMessage="Curated synthetic threat intelligence feed for testing and demonstrations. No external feeds (MISP / AlienVault OTX) are connected."
+      />
+
 
       {/* Instant Indicator Lookup Sandbox */}
       <div className="card" style={{ borderColor: '#BFDBFE', backgroundColor: '#F8FAFC' }}>
@@ -70,9 +116,10 @@ export const ThreatIntelligencePage: React.FC = () => {
             onChange={(e) => setLookupQuery(e.target.value)}
             style={{ backgroundColor: '#FFFFFF' }}
           />
-          <button type="submit" className="btn btn-primary">
-            Analyze IOC
+          <button type="submit" className="btn btn-primary" disabled={isLookingUp}>
+            {isLookingUp ? 'Analyzing...' : 'Analyze IOC'}
           </button>
+
         </form>
 
         {lookupResult && (

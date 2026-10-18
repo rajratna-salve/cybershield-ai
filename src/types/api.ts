@@ -256,3 +256,61 @@ export interface DetectionRuleUpdatePayload {
   description?: string;
 }
 
+export interface ThreatIndicatorApiResponse {
+  id: string;
+  indicator_type: 'ip' | 'domain' | 'hash' | 'cve';
+  value: string;
+  threat_score: number;
+  adversary?: string | null;
+  confidence: 'Confirmed' | 'High' | 'Medium' | 'Low';
+  status: 'active' | 'monitoring' | 'blocked' | 'retired';
+  source: string;
+  tags?: string | null;
+  description?: string | null;
+  created_at: string;
+  last_seen_at?: string | null;
+}
+
+export interface PaginatedThreatIndicatorsApiResponse {
+  items: ThreatIndicatorApiResponse[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  is_simulated: boolean;
+}
+
+export interface ThreatIntelligenceLookupApiResponse {
+  query: string;
+  found: boolean;
+  indicator?: ThreatIndicatorApiResponse | null;
+  reputation_summary: string;
+  is_simulated: boolean;
+}
+
+export interface ThreatIndicatorQueryParams {
+  page?: number;
+  pageSize?: number;
+  indicatorType?: string;
+  status?: string;
+  search?: string;
+}
+
+export interface ThreatIndicatorCreatePayload {
+  indicator_type: 'ip' | 'domain' | 'hash' | 'cve';
+  value: string;
+  threat_score?: number;
+  adversary?: string;
+  confidence?: 'Confirmed' | 'High' | 'Medium' | 'Low';
+  status?: 'active' | 'monitoring' | 'blocked' | 'retired';
+  source?: string;
+  tags?: string;
+  description?: string;
+}
+
+export interface ThreatIndicatorUpdatePayload {
+  status?: 'active' | 'monitoring' | 'blocked' | 'retired';
+  threat_score?: number;
+  confidence?: 'Confirmed' | 'High' | 'Medium' | 'Low';
+  description?: string;
+}

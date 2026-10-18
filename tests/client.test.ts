@@ -17,6 +17,7 @@ import {
   mapIncidentNote,
   mapAuditLog,
   mapUser,
+  mapThreatIndicator,
   setAuthToken,
   getAuthToken,
   onUnauthorized,
@@ -30,7 +31,9 @@ import type {
   IncidentNoteApiResponse,
   AuditLogApiResponse,
   UserApiResponse,
+  ThreatIndicatorApiResponse,
 } from '../src/types/api.ts';
+
 
 test('mapSecurityEvent handles complete payload correctly', () => {
   const apiItem: SecurityEventApiResponse = {
@@ -281,6 +284,58 @@ test('IncidentQueryParams supports whitelisted sorting and filtering parameters'
   assert.equal(params.sortOrder, 'desc');
   assert.equal(params.status, 'investigating');
 });
+
+test('mapThreatIndicator maps backend ThreatIndicatorApiResponse to IntelligenceIOC correctly', () => {
+  const apiItem: ThreatIndicatorApiResponse = {
+    id: 'IOC-001',
+    indicator_type: 'ip',
+    value: '185.220.101.42',
+    threat_score: 94,
+    adversary: 'APT29 / Cozy Bear Affiliate',
+    confidence: 'Confirmed',
+    status: 'blocked',
+    source: 'Simulated Threat Intelligence Feed',
+    tags: 'Tor Exit, Brute Force, Known Scanner',
+    description: 'Simulated IOC indicator',
+    created_at: '2026-10-17T00:00:00Z',
+    last_seen_at: '2026-10-17T12:00:00Z',
+  };
+
+  const mapped = mapThreatIndicator(apiItem);
+  assert.equal(mapped.id, 'IOC-001');
+  assert.equal(mapped.type, 'ip');
+  assert.equal(mapped.indicator, '185.220.101.42');
+  assert.equal(mapped.threatScore, 94);
+  assert.equal(mapped.adversary, 'APT29 / Cozy Bear Affiliate');
+  assert.equal(mapped.confidence, 'Confirmed');
+  assert.equal(mapped.status, 'blocked');
+  assert.deepEqual(mapped.tags, ['Tor Exit', 'Brute Force', 'Known Scanner']);
+  assert.ok(mapped.lastSeen.length > 0);
+});
+
+test('mapThreatIndicator handles missing optional fields gracefully', () => {
+  const apiItem: ThreatIndicatorApiResponse = {
+    id: 'IOC-002',
+    indicator_type: 'domain',
+    value: 'telemetry-cdn-updates.top',
+    threat_score: 98,
+    adversary: null,
+    confidence: 'High',
+    status: 'active',
+    source: 'Simulated Feed',
+    tags: null,
+    description: null,
+    created_at: '2026-10-17T00:00:00Z',
+    last_seen_at: null,
+  };
+
+  const mapped = mapThreatIndicator(apiItem);
+  assert.equal(mapped.id, 'IOC-002');
+  assert.equal(mapped.adversary, 'Unknown Threat Actor');
+  assert.deepEqual(mapped.tags, []);
+  assert.equal(mapped.lastSeen, 'Recently');
+});
+
 
 // Live backend contract tests (connecting to http://127.0.0.1:8000 when active)
 test('Live Backend API contract verification', async (t) => {

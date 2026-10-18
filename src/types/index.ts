@@ -115,11 +115,12 @@ export interface IntelligenceIOC {
   indicator: string;
   threatScore: number;
   adversary: string;
-  confidence: 'High' | 'Medium' | 'Confirmed';
+  confidence: 'High' | 'Medium' | 'Confirmed' | 'Low';
   lastSeen: string;
-  status: 'active' | 'monitoring' | 'blocked';
+  status: 'active' | 'monitoring' | 'blocked' | 'retired';
   tags: string[];
 }
+
 
 export interface AlertNotification {
   id: string;

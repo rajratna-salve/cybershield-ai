@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { NotificationDrawer } from '../common/NotificationDrawer';
@@ -7,19 +7,20 @@ import { useAuth } from '../../context/AuthContext';
 import { LoginPage } from '../../pages/LoginPage';
 import type { PageId } from '../../types';
 
-// Pages
-import { OverviewPage } from '../../pages/OverviewPage';
-import { SecurityEventsPage } from '../../pages/SecurityEventsPage';
-import { ThreatDetectionPage } from '../../pages/ThreatDetectionPage';
-import { ThreatIntelligencePage } from '../../pages/ThreatIntelligencePage';
-import { IncidentsPage } from '../../pages/IncidentsPage';
-import { AIAssistantPage } from '../../pages/AIAssistantPage';
-import { AlertsPage } from '../../pages/AlertsPage';
-import { ReportsPage } from '../../pages/ReportsPage';
-import { AuditLogsPage } from '../../pages/AuditLogsPage';
-import { TeamAccessPage } from '../../pages/TeamAccessPage';
-import { IntegrationsPage } from '../../pages/IntegrationsPage';
-import { SettingsPage } from '../../pages/SettingsPage';
+// Route-level lazy-loaded page modules for bundle splitting
+const OverviewPage = lazy(() => import('../../pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const SecurityEventsPage = lazy(() => import('../../pages/SecurityEventsPage').then((m) => ({ default: m.SecurityEventsPage })));
+const ThreatDetectionPage = lazy(() => import('../../pages/ThreatDetectionPage').then((m) => ({ default: m.ThreatDetectionPage })));
+const ThreatIntelligencePage = lazy(() => import('../../pages/ThreatIntelligencePage').then((m) => ({ default: m.ThreatIntelligencePage })));
+const IncidentsPage = lazy(() => import('../../pages/IncidentsPage').then((m) => ({ default: m.IncidentsPage })));
+const AIAssistantPage = lazy(() => import('../../pages/AIAssistantPage').then((m) => ({ default: m.AIAssistantPage })));
+const AlertsPage = lazy(() => import('../../pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
+const ReportsPage = lazy(() => import('../../pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const AuditLogsPage = lazy(() => import('../../pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })));
+const TeamAccessPage = lazy(() => import('../../pages/TeamAccessPage').then((m) => ({ default: m.TeamAccessPage })));
+const IntegrationsPage = lazy(() => import('../../pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })));
+const SettingsPage = lazy(() => import('../../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
 
 export const AppShell: React.FC = () => {
   const { user, isLoading } = useAuth();
@@ -153,8 +154,11 @@ export const AppShell: React.FC = () => {
             margin: '0 auto',
           }}
         >
-          {renderActivePage()}
+          <Suspense fallback={<LoadingSpinner minHeight="50vh" message="Loading CyberShield SOC module..." />}>
+            {renderActivePage()}
+          </Suspense>
         </main>
+
       </div>
 
       {/* Slide-over Notifications Drawer */}

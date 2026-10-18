@@ -30,8 +30,9 @@ if sys.stdout.encoding != "utf-8":
 sys.path.insert(0, ".")
 
 from app.database import engine, SessionLocal, Base
-from app.models import SecurityEvent, DetectionRule, Incident, IncidentNote, AuditLog, User, RevokedToken
+from app.models import SecurityEvent, DetectionRule, Incident, IncidentNote, AuditLog, User, RevokedToken, ThreatIndicator
 from app.services.auth import hash_password
+from app.routers.threat_intel import ensure_default_indicators
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +157,7 @@ def seed():
         db.query(IncidentNote).delete()
         db.query(Incident).delete()
         db.query(DetectionRule).delete()
+        db.query(ThreatIndicator).delete()
         db.query(SecurityEvent).delete()
         db.commit()
 
@@ -306,6 +308,11 @@ def seed():
             ))
         db.commit()
         print(f"   ✓ {len(AUDIT_ENTRIES)} audit log entries inserted.")
+
+        # ---- Threat Indicators ------------------------------------------
+        print("🌐  Inserting curated/simulated threat intelligence indicators...")
+        ensure_default_indicators(db)
+        print("   ✓ Default simulated IOC indicators verified.")
 
         print("\n✅  Seed complete. Database is ready for development/demo use.")
     except Exception as exc:

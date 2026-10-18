@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RefreshCw,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -33,22 +34,41 @@ export const SecurityEventsPage: React.FC = () => {
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const isFetchingRef = useRef(false);
+  const isTabVisibleRef = useRef(true);
+  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Fetch security events from FastAPI backend
+  // Fetch security events from FastAPI backend with non-overlapping guards
   const fetchEvents = useCallback(
-    async (pageToFetch: number, searchVal: string, sevVal: string, statVal: string) => {
-      // Abort previous inflight request to prevent race conditions
+    async (
+      pageToFetch: number,
+      searchVal: string,
+      sevVal: string,
+      statVal: string,
+      isBackground = false
+    ) => {
+      // Inflight guard: do not fire if another request is actively processing
+      if (isFetchingRef.current) return;
+      isFetchingRef.current = true;
+
+      if (!isBackground) {
+        setIsLoading(true);
+        setError(null);
+      } else {
+        setIsRefreshing(true);
+      }
+
+      // Abort previous inflight request
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
       const controller = new AbortController();
       abortControllerRef.current = controller;
-
-      setIsLoading(true);
-      setError(null);
 
       try {
         const response = await api.getEvents(
@@ -66,18 +86,22 @@ export const SecurityEventsPage: React.FC = () => {
         setTotalEvents(response.total);
         setTotalPages(response.total_pages || 1);
         setCurrentPage(response.page);
-        setIsLoading(false);
+        setLastUpdated(new Date().toLocaleTimeString());
+        setError(null);
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          // Ignored: superseded by newer filter request
+          // Ignored: superseded by newer request
           return;
         }
-        setIsLoading(false);
         const errorMsg =
           err instanceof ApiClientError
             ? err.message
             : 'Could not connect to FastAPI security events endpoint.';
         setError(errorMsg);
+      } finally {
+        isFetchingRef.current = false;
+        setIsLoading(false);
+        setIsRefreshing(false);
       }
     },
     [pageSize]
@@ -92,12 +116,72 @@ export const SecurityEventsPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchTerm, severityFilter, statusFilter, fetchEvents]);
 
+  // Sequential Polling Loop (every 5 seconds when streaming is active and tab is visible)
+  useEffect(() => {
+    if (!isStreaming) {
+      if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
+      return;
+    }
+
+    let isSubscribed = true;
+
+    const scheduleNextPoll = () => {
+      if (!isSubscribed) return;
+      if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
+
+      pollTimeoutRef.current = setTimeout(async () => {
+        if (isSubscribed && isTabVisibleRef.current && isStreaming) {
+          await fetchEvents(currentPage, searchTerm, severityFilter, statusFilter, true);
+        }
+        if (isSubscribed && isStreaming) {
+          scheduleNextPoll();
+        }
+      }, 5000);
+    };
+
+    scheduleNextPoll();
+
+    return () => {
+      isSubscribed = false;
+      if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
+    };
+  }, [isStreaming, currentPage, searchTerm, severityFilter, statusFilter, fetchEvents]);
+
+  // Visibility change listener: pause polling when tab is hidden, refresh immediately when shown
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      const isVisible = !document.hidden;
+      isTabVisibleRef.current = isVisible;
+      if (isVisible && isStreaming) {
+        fetchEvents(currentPage, searchTerm, severityFilter, statusFilter, true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isStreaming, currentPage, searchTerm, severityFilter, statusFilter, fetchEvents]);
+
+  // Teardown timers and controllers on unmount
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      if (pollTimeoutRef.current) {
+        clearTimeout(pollTimeoutRef.current);
+      }
+    };
+  }, []);
+
   // Page change handler
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
     setCurrentPage(newPage);
     fetchEvents(newPage, searchTerm, severityFilter, statusFilter);
   };
+
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -226,7 +310,7 @@ export const SecurityEventsPage: React.FC = () => {
             <button
               onClick={() => setIsStreaming(!isStreaming)}
               className={`btn ${isStreaming ? 'btn-secondary' : 'btn-primary'} btn-sm`}
-              title={isStreaming ? 'Pause streaming simulation' : 'Resume streaming simulation'}
+              title={isStreaming ? 'Pause streaming feed' : 'Resume streaming feed'}
             >
               {isStreaming ? (
                 <>
@@ -236,9 +320,59 @@ export const SecurityEventsPage: React.FC = () => {
               ) : (
                 <>
                   <Play size={14} />
-                  <span>Resume Stream</span>
+                  <span>Resume Feed</span>
                 </>
               )}
+            </button>
+
+            {/* Live Indicator & Last Updated */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                fontSize: '0.78rem',
+                color: 'var(--text-secondary)',
+                padding: '0.2rem 0.4rem',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-secondary)',
+              }}
+            >
+              {isStreaming ? (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                    color: '#059669',
+                    fontWeight: 600,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      backgroundColor: '#10B981',
+                      display: 'inline-block',
+                    }}
+                  />
+                  Live (5s)
+                </span>
+              ) : (
+                <span style={{ color: '#64748B', fontWeight: 500 }}>Paused</span>
+              )}
+              {lastUpdated && <span style={{ opacity: 0.85 }}>• {lastUpdated}</span>}
+            </div>
+
+            {/* Manual Refresh Button */}
+            <button
+              onClick={() => fetchEvents(currentPage, searchTerm, severityFilter, statusFilter, true)}
+              className="btn btn-ghost btn-sm"
+              title="Refresh events now"
+              disabled={isRefreshing || isLoading}
+            >
+              <RefreshCw size={14} style={{ animation: isRefreshing ? 'spin 1s linear infinite' : 'none' }} />
             </button>
 
             {/* Reset Filter Button */}
@@ -265,6 +399,7 @@ export const SecurityEventsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
 
       {/* Events Card / Content */}
       <div className="card">

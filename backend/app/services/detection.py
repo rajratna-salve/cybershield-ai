@@ -55,6 +55,7 @@ associated with the target asset (`event.destination_ip`) and rule code within t
 """
 
 import hashlib
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -62,7 +63,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy import func, select, or_, distinct
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, DetectionRule, Incident, SecurityEvent
+from app.models import AuditLog, DetectionRule, Incident, SecurityEvent, ThreatIndicator
 from app.schemas import DetectionMatchResponse
 
 
@@ -109,6 +110,12 @@ class DetectionEngine:
         port_scan_match = self._check_port_scan(event)
         if port_scan_match:
             matches.append(port_scan_match)
+
+        # -------------------------------------------------------------------
+        # 4. Threat Intelligence Indicator Correlation
+        # -------------------------------------------------------------------
+        ti_matches = self._check_threat_intel(event)
+        matches.extend(ti_matches)
 
         # Sort matches by severity priority: critical first, then high, medium, low
         sev_priority = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -257,7 +264,134 @@ class DetectionEngine:
 
         return None
 
+    def _check_threat_intel(self, event: SecurityEvent) -> List[DetectionMatchResponse]:
+        """
+        Evaluate incoming event against curated/simulated threat intelligence indicators.
+        Normalizes IP coordinates, defanged domains, and payload hashes.
+        Strictly matches based on evidence without claiming external feeds.
+        """
+        matches: List[DetectionMatchResponse] = []
+        try:
+            indicators = self.db.execute(
+                select(ThreatIndicator).where(
+                    ThreatIndicator.status.in_(["active", "blocked", "monitoring"])
+                )
+            ).scalars().all()
+        except Exception:
+            return matches
+
+        if not indicators:
+            return matches
+
+        def _clean_ip(ip: Optional[str]) -> str:
+            if not ip:
+                return ""
+            cleaned = ip.split("(")[0].strip().lower()
+            return cleaned.replace("[.]", ".")
+
+        src_ip = _clean_ip(event.source_ip)
+        dst_ip = _clean_ip(event.destination_ip)
+        etype_lower = (event.event_type or "").lower()
+
+        payload_text = ""
+        payload_domain = ""
+        payload_hash = ""
+        if event.raw_payload:
+            payload_text = str(event.raw_payload).lower().replace("[.]", ".")
+            try:
+                if isinstance(event.raw_payload, dict):
+                    data = event.raw_payload
+                else:
+                    data = json.loads(event.raw_payload)
+                if isinstance(data, dict):
+                    payload_domain = str(
+                        data.get("domain_requested")
+                        or data.get("domain")
+                        or data.get("host")
+                        or ""
+                    ).strip().lower().replace("[.]", ".")
+                    payload_hash = str(
+                        data.get("file_hash")
+                        or data.get("hash")
+                        or data.get("sha1")
+                        or data.get("sha256")
+                        or ""
+                    ).strip().lower()
+            except Exception:
+                pass
+
+        for ioc in indicators:
+            ioc_val = (ioc.value or "").strip().lower().replace("[.]", ".")
+            matched = False
+            evidence = ""
+
+            if ioc.indicator_type == "ip":
+                if src_ip == ioc_val:
+                    matched = True
+                    evidence = f"Source IP '{src_ip}' matches known indicator"
+                elif dst_ip == ioc_val:
+                    matched = True
+                    evidence = f"Destination IP '{dst_ip}' matches known indicator"
+
+            elif ioc.indicator_type == "domain":
+                if payload_domain and (ioc_val in payload_domain or payload_domain in ioc_val):
+                    matched = True
+                    evidence = f"Requested domain '{payload_domain}' matches indicator"
+                elif ioc_val in payload_text:
+                    matched = True
+                    evidence = f"Payload references indicator domain '{ioc_val}'"
+                elif ioc_val in etype_lower:
+                    matched = True
+                    evidence = f"Event type references indicator domain '{ioc_val}'"
+
+            elif ioc.indicator_type == "hash":
+                if payload_hash and ioc_val == payload_hash:
+                    matched = True
+                    evidence = f"Payload file hash '{payload_hash}' matches indicator"
+                elif ioc_val in payload_text:
+                    matched = True
+                    evidence = f"Payload references indicator hash '{ioc_val}'"
+
+            elif ioc.indicator_type == "cve":
+                cve_clean = ioc_val.replace("-", "").lower()
+                if ioc_val in etype_lower or cve_clean in etype_lower.replace("-", ""):
+                    matched = True
+                    evidence = f"Advisory reference in event: '{ioc.value}'"
+                elif ioc_val in payload_text:
+                    matched = True
+                    evidence = f"Advisory reference in payload: '{ioc.value}'"
+
+            if matched:
+                if ioc.threat_score >= 90:
+                    sev = "critical"
+                elif ioc.threat_score >= 70:
+                    sev = "high"
+                elif ioc.threat_score >= 40:
+                    sev = "medium"
+                else:
+                    sev = "low"
+
+                mitre_id = "T1071" if ioc.indicator_type == "domain" else (
+                    "T1090" if "tor" in (ioc.tags or "").lower() else "T1595"
+                )
+                mitre_name = "Threat Intelligence Correlation"
+
+                matches.append(
+                    DetectionMatchResponse(
+                        rule_id=f"TI-{ioc.id}",
+                        rule_code=f"TI-{ioc.id}",
+                        rule_name=f"THREAT_INTEL_{ioc.indicator_type.upper()}_MATCH",
+                        severity=sev,
+                        mitre_id=mitre_id,
+                        mitre_name=mitre_name,
+                        reason=f"Simulated Threat Intelligence Match: {evidence}. Adversary: '{ioc.adversary or 'Unknown Cluster'}' (Score: {ioc.threat_score}/100, Confidence: {ioc.confidence})",
+                    )
+                )
+
+        return matches
+
     def _get_rule_by_code(self, code: str) -> Optional[DetectionRule]:
+
         """Retrieve detection rule record by code from the database."""
         stmt = select(DetectionRule).where(DetectionRule.code == code)
         return self.db.execute(stmt).scalars().first()
@@ -280,6 +414,14 @@ class DetectionEngine:
         if rule:
             rule.triggers_count += 1
             self.db.add(rule)
+
+        # Update last_seen_at for matched threat intelligence indicator
+        if top_match.rule_code.startswith("TI-"):
+            ioc_id = top_match.rule_code[3:]
+            ioc = self.db.get(ThreatIndicator, ioc_id)
+            if ioc:
+                ioc.last_seen_at = datetime.now(timezone.utc)
+                self.db.add(ioc)
 
         # -------------------------------------------------------------------
         # Deduplication Policy:
