@@ -15,7 +15,13 @@ import {
   SlidersHorizontal,
   Sparkles,
   Bot,
+  Download,
+  Copy,
+  Check,
+  ListChecks,
+  ShieldCheck,
 } from 'lucide-react';
+
 import { api, mapIncident, mapIncidentNote, ApiClientError } from '../api/client';
 import { Badge } from '../components/common/Badge';
 import { DemoNotice } from '../components/common/DemoNotice';
@@ -25,7 +31,12 @@ import { ErrorMessage } from '../components/common/ErrorMessage';
 import { EmptyState } from '../components/common/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import type { Incident } from '../types';
-import type { AIIncidentAnalysisResponse } from '../types/api';
+import type {
+  AIIncidentAnalysisResponse,
+  ForensicEvidencePacket,
+  InvestigationPlaybookResponse,
+} from '../types/api';
+
 
 interface IncidentsPageProps {
   initialStatusFilter?: string;
@@ -65,10 +76,38 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
   const [isLoadingAiAnalysis, setIsLoadingAiAnalysis] = useState(false);
   const [aiAnalysisError, setAiAnalysisError] = useState<string | null>(null);
 
+  // Playbook checklist state (Phase 09 Step 5)
+  const [playbook, setPlaybook] = useState<InvestigationPlaybookResponse | null>(null);
+  const [isLoadingPlaybook, setIsLoadingPlaybook] = useState(false);
+  const [playbookError, setPlaybookError] = useState<string | null>(null);
+  const [activeStepToComplete, setActiveStepToComplete] = useState<{
+    step_id: string;
+    category: string;
+    step_description: string;
+  } | null>(null);
+  const [stepVerificationNotes, setStepVerificationNotes] = useState('');
+  const [isSubmittingStep, setIsSubmittingStep] = useState(false);
+  const [stepSubmitError, setStepSubmitError] = useState<string | null>(null);
+
+  // Forensic evidence packet state (Phase 09 Step 4)
+  const [evidencePacket, setEvidencePacket] = useState<ForensicEvidencePacket | null>(null);
+  const [isLoadingEvidencePacket, setIsLoadingEvidencePacket] = useState(false);
+  const [evidencePacketError, setEvidencePacketError] = useState<string | null>(null);
+  const [isEvidencePacketModalOpen, setIsEvidencePacketModalOpen] = useState(false);
+  const [copiedDigest, setCopiedDigest] = useState(false);
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  const extractRuleCode = (inc: Incident): string => {
+    const match = inc.title.match(/\[([A-Za-z0-9_-]+)\]/);
+    if (match) return match[1];
+    const summaryMatch = inc.summary.match(/\b(CS-\d{3}|RUL-[A-Za-z0-9_-]+)\b/i);
+    if (summaryMatch) return summaryMatch[1].toUpperCase();
+    return 'CS-002';
+  };
 
   // Load single incident with full notes history when selected
   const handleSelectIncident = useCallback(async (inc: Incident) => {
@@ -78,6 +117,27 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
     setTransitionReason('');
     setAiAnalysis(null);
     setAiAnalysisError(null);
+    setPlaybook(null);
+    setPlaybookError(null);
+    setActiveStepToComplete(null);
+    setStepSubmitError(null);
+
+    // Fetch relevant playbook
+    const ruleCode = extractRuleCode(inc);
+    setIsLoadingPlaybook(true);
+    api.getPlaybook(ruleCode)
+      .then((pb) => setPlaybook(pb))
+      .catch(() => {
+        api.getPlaybook('CS-002')
+          .then((fallback) => setPlaybook(fallback))
+          .catch((err2) => {
+
+            const msg = err2 instanceof ApiClientError ? err2.message : 'Playbook unavailable';
+            setPlaybookError(msg);
+          });
+      })
+      .finally(() => setIsLoadingPlaybook(false));
+
     try {
       const full = await api.getIncidentById(inc.id);
       setSelectedIncident(mapIncident(full));
@@ -101,7 +161,89 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
     }
   };
 
+  const handleExportEvidencePacket = async () => {
+    if (!selectedIncident) return;
+    setIsLoadingEvidencePacket(true);
+    setEvidencePacketError(null);
+    setIsEvidencePacketModalOpen(true);
+    try {
+      const packet = await api.getEvidencePacket(selectedIncident.id);
+      setEvidencePacket(packet);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiClientError ? err.message : 'Failed to retrieve evidence packet.';
+      setEvidencePacketError(msg);
+    } finally {
+      setIsLoadingEvidencePacket(false);
+    }
+  };
+
+  const handleDownloadPacketJson = () => {
+    if (!evidencePacket || !selectedIncident) return;
+    const jsonBlob = new Blob([JSON.stringify(evidencePacket, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(jsonBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `evidence-packet-${selectedIncident.id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSubmitPlaybookStep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedIncident || !activeStepToComplete) return;
+    const notes = stepVerificationNotes.trim();
+    if (notes.length < 3) {
+      setStepSubmitError('Verification notes must be at least 3 characters.');
+      return;
+    }
+    setIsSubmittingStep(true);
+    setStepSubmitError(null);
+    try {
+      await api.completePlaybookStep(selectedIncident.id, {
+        step_id: activeStepToComplete.step_id,
+        category: activeStepToComplete.category,
+        step_description: activeStepToComplete.step_description,
+        verification_notes: notes,
+      });
+      // Refresh incident notes
+      const refreshed = await api.getIncidentById(selectedIncident.id);
+      setSelectedIncident(mapIncident(refreshed));
+      setActiveStepToComplete(null);
+      setStepVerificationNotes('');
+      setActionSuccessMessage(`Playbook task '${activeStepToComplete.step_id}' attested and recorded to forensic timeline.`);
+      setTimeout(() => setActionSuccessMessage(null), 4000);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiClientError ? err.message : 'Failed to record playbook step completion.';
+      setStepSubmitError(msg);
+    } finally {
+      setIsSubmittingStep(false);
+    }
+  };
+
+  // Helper to inspect completed playbook steps from notes
+  const getCompletedPlaybookSteps = useCallback((): Map<string, { author: string; role: string; date: string; notes: string }> => {
+    const map = new Map<string, { author: string; role: string; date: string; notes: string }>();
+    if (!selectedIncident?.notes) return map;
+    for (const n of selectedIncident.notes) {
+      if (n.noteType === 'playbook_step') {
+        const match = n.content.match(/\[PLAYBOOK_STEP:([^\]]+)\]/);
+        if (match) {
+          map.set(match[1], {
+            author: n.authorName,
+            role: n.authorRole,
+            date: n.createdAt,
+            notes: n.content,
+          });
+        }
+      }
+    }
+    return map;
+  }, [selectedIncident]);
+
   const fetchIncidents = useCallback(
+
     async (
       statVal: string,
       sevVal: string,
@@ -787,8 +929,55 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               </p>
             </div>
 
+            {/* Action Bar: Evidence Packet Export */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+                padding: '0.65rem 0.85rem',
+                backgroundColor: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-md)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <ShieldCheck size={18} color="var(--color-primary)" />
+                <div>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                    Forensic Evidence & Attestation Packet
+                  </div>
+                  <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
+                    Download deterministic multi-source telemetry package with SHA-256 integrity digest
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleExportEvidencePacket}
+                disabled={isLoadingEvidencePacket}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                {isLoadingEvidencePacket ? (
+                  <>
+                    <Loader2 size={13} className="spin" />
+                    <span>Exporting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download size={13} />
+                    <span>Export Evidence Packet</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             {/* AI Security Analysis Section */}
             <div
+
               style={{
                 backgroundColor: '#F8FAFC',
                 border: '1px solid #E2E8F0',
@@ -1003,8 +1192,206 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               )}
             </div>
 
+            {/* Structured Incident Response Playbook Checklist (Phase 09 Step 5) */}
+            <div
+              style={{
+                backgroundColor: '#FFFFFF',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-md)',
+                padding: '1rem',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                  marginBottom: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: '#ECFDF5',
+                      color: '#059669',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      border: '1px solid #A7F3D0',
+                    }}
+                  >
+                    <ListChecks size={16} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--text-main)' }}>
+                      Incident Response Playbook Checklist
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                      Standard Operating Procedures for detection rule{' '}
+                      <strong>{playbook?.rule_code || extractRuleCode(selectedIncident)}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '0.7rem',
+                    color: '#65A30D',
+                    backgroundColor: '#F7FEE7',
+                    border: '1px solid #D9F99D',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '0.2rem 0.5rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  Manual Attestation Only — No automated remediation executed.
+                </div>
+              </div>
+
+              {isLoadingPlaybook ? (
+                <div style={{ padding: '1rem', textAlign: 'center' }}>
+                  <LoadingSpinner minHeight="80px" message="Retrieving response playbook steps..." />
+                </div>
+              ) : playbookError ? (
+                <div style={{ fontSize: '0.775rem', color: 'var(--text-secondary)', padding: '0.5rem' }}>
+                  Playbook advisory could not be loaded: {playbookError}
+                </div>
+              ) : !playbook ? (
+                <div style={{ fontSize: '0.775rem', color: 'var(--text-secondary)', padding: '0.5rem' }}>
+                  No structured playbook available for this incident.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {(
+                    [
+                      { key: 'containment', label: '1. Containment', tasks: playbook.playbook_steps.containment || [], color: '#DC2626', border: '#FECACA' },
+                      { key: 'investigation', label: '2. Investigation', tasks: playbook.playbook_steps.investigation || [], color: '#2563EB', border: '#BFDBFE' },
+                      { key: 'eradication', label: '3. Eradication', tasks: playbook.playbook_steps.eradication || [], color: '#D97706', border: '#FDE68A' },
+                      { key: 'recovery', label: '4. Recovery', tasks: playbook.playbook_steps.recovery || [], color: '#059669', border: '#A7F3D0' },
+                    ] as const
+                  ).map((phase) => {
+                    const completedMap = getCompletedPlaybookSteps();
+                    return (
+                      <div
+                        key={phase.key}
+                        style={{
+                          border: `1px solid ${phase.border}`,
+                          backgroundColor: '#FAFAFA',
+                          borderRadius: 'var(--radius-sm)',
+                          padding: '0.65rem 0.85rem',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginBottom: '0.4rem',
+                          }}
+                        >
+                          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: phase.color }}>
+                            {phase.label}
+                          </span>
+                          <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
+                            {phase.tasks.filter((_, idx) => completedMap.has(`${playbook.rule_code}-${phase.key.slice(0, 4).toUpperCase()}-${idx + 1}`)).length} / {phase.tasks.length} Completed
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                          {phase.tasks.map((task, idx) => {
+                            const stepId = `${playbook.rule_code}-${phase.key.slice(0, 4).toUpperCase()}-${idx + 1}`;
+                            const completion = completedMap.get(stepId);
+                            const isCompleted = !!completion;
+
+                            return (
+                              <div
+                                key={stepId}
+                                onClick={() => {
+                                  if (!isCompleted && canTriageIncidents) {
+                                    setActiveStepToComplete({
+                                      step_id: stepId,
+                                      category: phase.key,
+                                      step_description: task,
+                                    });
+                                    setStepVerificationNotes('');
+                                    setStepSubmitError(null);
+                                  }
+                                }}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'flex-start',
+                                  gap: '0.5rem',
+                                  padding: '0.4rem 0.5rem',
+                                  backgroundColor: isCompleted ? '#F0FDF4' : '#FFFFFF',
+                                  border: isCompleted ? '1px solid #BBF7D0' : '1px solid var(--border-color)',
+                                  borderRadius: 'var(--radius-sm)',
+                                  cursor: isCompleted || !canTriageIncidents ? 'default' : 'pointer',
+                                  transition: 'all 150ms ease',
+                                }}
+                                title={isCompleted ? `Completed by ${completion.author}` : canTriageIncidents ? 'Click to verify and record completion' : 'Read-only'}
+                              >
+                                <div style={{ marginTop: '0.1rem', flexShrink: 0 }}>
+                                  {isCompleted ? (
+                                    <CheckCircle2 size={16} color="#059669" />
+                                  ) : (
+                                    <div
+                                      style={{
+                                        width: '16px',
+                                        height: '16px',
+                                        borderRadius: '3px',
+                                        border: '1.5px solid var(--border-color)',
+                                        backgroundColor: '#FFFFFF',
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div
+                                    style={{
+                                      fontSize: '0.775rem',
+                                      color: isCompleted ? '#166534' : 'var(--text-main)',
+                                      fontWeight: isCompleted ? 500 : 400,
+                                      lineHeight: 1.4,
+                                    }}
+                                  >
+                                    {task}
+                                  </div>
+                                  {isCompleted && (
+                                    <div
+                                      style={{
+                                        fontSize: '0.675rem',
+                                        color: '#15803D',
+                                        marginTop: '0.15rem',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '0.35rem',
+                                      }}
+                                    >
+                                      <span>Attested by <strong>{completion.author}</strong> ({completion.role})</span>
+                                      <span>·</span>
+                                      <span>{completion.date}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Visual Lifecycle Stepper */}
             <div
+
               style={{
                 backgroundColor: 'var(--bg-secondary)',
                 borderRadius: 'var(--radius-md)',
@@ -1447,15 +1834,26 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                               backgroundColor:
                                 note.noteType === 'status_change'
                                   ? '#EFF6FF'
+                                  : note.noteType === 'playbook_step'
+                                  ? '#ECFDF5'
                                   : '#F3F4F6',
                               color:
                                 note.noteType === 'status_change'
                                   ? 'var(--color-primary)'
+                                  : note.noteType === 'playbook_step'
+                                  ? '#065F46'
                                   : 'var(--text-main)',
-                              border: '1px solid var(--border-color)',
+                              border:
+                                note.noteType === 'playbook_step'
+                                  ? '1px solid #A7F3D0'
+                                  : '1px solid var(--border-color)',
                             }}
                           >
-                            {note.noteType === 'status_change' ? 'Status Transition' : 'Forensic Note'}
+                            {note.noteType === 'status_change'
+                              ? 'Status Transition'
+                              : note.noteType === 'playbook_step'
+                              ? 'Playbook Attestation'
+                              : 'Forensic Note'}
                           </span>
                         </div>
                         <span
@@ -1499,6 +1897,304 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               </button>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* Playbook Step Attestation Modal (Phase 09 Step 5) */}
+      {activeStepToComplete && selectedIncident && (
+        <Modal
+          isOpen={true}
+          onClose={() => {
+            setActiveStepToComplete(null);
+            setStepVerificationNotes('');
+            setStepSubmitError(null);
+          }}
+          title={`Attest Playbook Task: ${activeStepToComplete.step_id}`}
+          subtitle={`Phase: ${activeStepToComplete.category.toUpperCase()} · Case: ${selectedIncident.id}`}
+        >
+          <form onSubmit={handleSubmitPlaybookStep} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {stepSubmitError && (
+              <div
+                style={{
+                  padding: '0.75rem',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  borderRadius: 'var(--radius-sm)',
+                  color: '#991B1B',
+                  fontSize: '0.8rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                }}
+              >
+                <AlertCircle size={15} />
+                <span>{stepSubmitError}</span>
+              </div>
+            )}
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Task Description:
+              </label>
+              <div
+                style={{
+                  padding: '0.65rem',
+                  backgroundColor: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: '0.825rem',
+                  color: 'var(--text-main)',
+                  marginTop: '0.25rem',
+                }}
+              >
+                {activeStepToComplete.step_description}
+              </div>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Analyst Verification Notes & Findings <span style={{ color: '#DC2626' }}>*</span>
+              </label>
+              <textarea
+                className="input"
+                rows={3}
+                required
+                placeholder="Document specific verification evidence (e.g. firewall drop rule applied, memory capture artifact saved, ACL verified)..."
+                value={stepVerificationNotes}
+                onChange={(e) => setStepVerificationNotes(e.target.value)}
+                disabled={isSubmittingStep}
+                style={{ width: '100%', marginTop: '0.25rem', fontSize: '0.825rem' }}
+              />
+              <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                Minimum 3 characters. This attestation will be permanently committed to the incident's forensic timeline and audit log.
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '0.65rem 0.85rem',
+                backgroundColor: '#FFFBEB',
+                border: '1px solid #FDE68A',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '0.75rem',
+                color: '#92400E',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <Info size={16} />
+              <span>
+                <strong>Manual Attestation Only:</strong> Submitting this sign-off records analyst verification. CyberShield AI does not execute automated firewall, host isolation, or containment actions.
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setActiveStepToComplete(null)}
+                disabled={isSubmittingStep}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={isSubmittingStep || stepVerificationNotes.trim().length < 3}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                {isSubmittingStep ? (
+                  <>
+                    <Loader2 size={13} className="spin" />
+                    <span>Recording Attestation...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check size={13} />
+                    <span>Attest & Record Step</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Forensic Evidence Packet Viewer Modal (Phase 09 Step 4) */}
+      {isEvidencePacketModalOpen && selectedIncident && (
+        <Modal
+          isOpen={true}
+          onClose={() => {
+            setIsEvidencePacketModalOpen(false);
+            setEvidencePacket(null);
+            setEvidencePacketError(null);
+            setCopiedDigest(false);
+          }}
+          title={`Forensic Evidence Packet: ${selectedIncident.id}`}
+          subtitle={`Cryptographic Package Integrity & Multi-Source Telemetry Archive`}
+          maxWidth="800px"
+        >
+          {isLoadingEvidencePacket ? (
+            <div style={{ padding: '2rem', textAlign: 'center' }}>
+              <LoadingSpinner minHeight="120px" message="Assembling cryptographic evidence packet from database..." />
+            </div>
+          ) : evidencePacketError ? (
+            <div style={{ padding: '1rem', color: '#991B1B', backgroundColor: '#FEF2F2', borderRadius: 'var(--radius-sm)' }}>
+              <AlertCircle size={16} style={{ display: 'inline', marginRight: '0.5rem' }} />
+              {evidencePacketError}
+            </div>
+          ) : evidencePacket ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {/* Technical Digest Header */}
+              <div
+                style={{
+                  backgroundColor: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '1rem',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <div>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                      SHA-256 Package Integrity Digest
+                    </span>
+                    <div
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        color: 'var(--color-primary)',
+                        backgroundColor: '#FFFFFF',
+                        padding: '0.4rem 0.6rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid #BFDBFE',
+                        marginTop: '0.25rem',
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {evidencePacket.package_integrity.digest}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      navigator.clipboard.writeText(evidencePacket.package_integrity.digest);
+                      setCopiedDigest(true);
+                      setTimeout(() => setCopiedDigest(false), 2000);
+                    }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginTop: '1.25rem' }}
+                  >
+                    {copiedDigest ? <Check size={13} color="#059669" /> : <Copy size={13} />}
+                    <span>{copiedDigest ? 'Copied' : 'Copy Hash'}</span>
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: '1.5rem', marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+                  <div>Packet ID: <strong>{evidencePacket.packet_id}</strong></div>
+                  <div>Exported: <strong>{evidencePacket.export_timestamp}</strong></div>
+                  <div>Exporter: <strong>{evidencePacket.exporter.full_name}</strong> ({evidencePacket.exporter.role})</div>
+                </div>
+              </div>
+
+              {/* Legal / Technical Disclaimer */}
+              <div
+                style={{
+                  padding: '0.65rem 0.85rem',
+                  backgroundColor: '#FEF3C7',
+                  border: '1px solid #FCD34D',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: '0.75rem',
+                  color: '#78350F',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '0.5rem',
+                }}
+              >
+                <Info size={16} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                <span>
+                  <strong>Tamper-Evidence Disclaimer:</strong> {evidencePacket.package_integrity.disclaimer}
+                </span>
+              </div>
+
+              {/* Evidence Components Grid */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                  gap: '0.5rem',
+                }}
+              >
+                {[
+                  { label: 'Timeline Entries', count: evidencePacket.timeline?.length || 0 },
+                  { label: 'Security Events', count: evidencePacket.security_events?.length || 0 },
+                  { label: 'Detection Rules', count: evidencePacket.detection_rules?.length || 0 },
+                  { label: 'Threat IOCs', count: evidencePacket.threat_indicators?.length || 0 },
+                  { label: 'Analyst Notes', count: evidencePacket.investigation_notes?.length || 0 },
+                  { label: 'Audit Records', count: evidencePacket.audit_trail?.length || 0 },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    style={{
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '0.5rem',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-main)' }}>{item.count}</div>
+                    <div style={{ fontSize: '0.675rem', color: 'var(--text-secondary)' }}>{item.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Association Limitations */}
+              {evidencePacket.evidence_metadata?.limitations?.length > 0 && (
+                <div
+                  style={{
+                    padding: '0.75rem',
+                    backgroundColor: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.725rem',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <div style={{ fontWeight: 600, color: 'var(--text-main)', marginBottom: '0.25rem' }}>
+                    Evidence Association Limitations:
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: 1.45 }}>
+                    {evidencePacket.evidence_metadata.limitations.map((lim, idx) => (
+                      <li key={idx}>{lim}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Action Footer */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setIsEvidencePacketModalOpen(false)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleDownloadPacketJson}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Download size={14} />
+                  <span>Download Package (JSON)</span>
+                </button>
+              </div>
+            </div>
+          ) : null}
         </Modal>
       )}
     </div>

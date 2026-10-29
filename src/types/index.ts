@@ -86,9 +86,10 @@ export interface IncidentNote {
   authorName: string;
   authorRole: string;
   content: string;
-  noteType: 'investigation_note' | 'status_change';
+  noteType: 'investigation_note' | 'status_change' | 'playbook_step' | string;
   createdAt: string;
 }
+
 
 export interface Incident {
   id: string;

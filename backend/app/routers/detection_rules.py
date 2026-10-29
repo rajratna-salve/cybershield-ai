@@ -11,13 +11,17 @@ from app.schemas import (
     DetectionRuleCreateRequest,
     DetectionRuleResponse,
     DetectionRuleUpdateRequest,
+    SigmaExportResponse,
+    SimulationResult,
 )
 from app.services.auth import (
     get_current_user,
     require_admin,
+    require_analyst_or_admin,
     require_authenticated_user,
 )
 from app.services.detection import compute_audit_hash
+from app.services.simulation import SigmaExporter, SimulationEngine
 
 router = APIRouter(prefix="/api/detection-rules", tags=["Detection Rules"])
 
@@ -252,4 +256,119 @@ def delete_rule(
 
     db.commit()
     return {"status": "deleted", "message": f"Detection rule '{rule_code}' deleted successfully."}
+
+
+@router.post(
+    "/{rule_id}/simulate",
+    response_model=SimulationResult,
+    summary="Simulate a detection rule against stored security events",
+)
+def simulate_rule(
+    rule_id: str,
+    request: Request,
+    current_user: User = Depends(require_analyst_or_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Run a read-only simulation of the selected detection rule against
+    stored security events. Returns match counts, matched event IDs,
+    evaluated conditions, and known limitations.
+
+    - Signature-based rules are fully evaluated.
+    - Velocity/threshold rules are partially evaluated with documented limitations.
+    - Custom or unrecognized rules report unsupported conditions.
+    - No operational records are created, modified, or deleted.
+    """
+    rule = db.get(DetectionRule, rule_id)
+    if rule is None:
+        raise HTTPException(status_code=404, detail=f"Detection rule '{rule_id}' not found.")
+
+    engine = SimulationEngine(db)
+    result = engine.simulate(rule)
+
+    # Record simulation request in audit log
+    now = datetime.now(timezone.utc)
+    operator_name = current_user.full_name or current_user.username
+    operator_role = current_user.role
+    audit_id = str(uuid.uuid4())
+    action = f"RULE_SIMULATION:{rule.code}"
+    ip = _client_ip(request)
+    audit_target = f"Rule:{rule_id}"
+
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=operator_name,
+        role=operator_role,
+        action=action,
+        target=audit_target,
+        ip_address=ip,
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, operator_name, action, audit_target, now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+    db.commit()
+
+    return result
+
+
+@router.get(
+    "/{rule_id}/sigma",
+    response_model=SigmaExportResponse,
+    summary="Export a detection rule as Sigma-compatible YAML",
+)
+def export_sigma(
+    rule_id: str,
+    request: Request,
+    current_user: User = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Convert a detection rule into a valid Sigma-compatible YAML representation.
+
+    - Signature-based rules with keyword matching are fully supported.
+    - Velocity/threshold rules cannot be faithfully represented and return 422.
+    - All special characters are safely escaped during serialization.
+    - Uses a deterministic UUID5 for the Sigma rule identifier.
+    """
+    rule = db.get(DetectionRule, rule_id)
+    if rule is None:
+        raise HTTPException(status_code=404, detail=f"Detection rule '{rule_id}' not found.")
+
+    try:
+        result = SigmaExporter.export(rule)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        )
+
+    # Record export in audit log
+    now = datetime.now(timezone.utc)
+    operator_name = current_user.full_name or current_user.username
+    operator_role = current_user.role
+    audit_id = str(uuid.uuid4())
+    action = f"SIGMA_EXPORT:{rule.code}"
+    ip = _client_ip(request)
+    audit_target = f"Rule:{rule_id}"
+
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=operator_name,
+        role=operator_role,
+        action=action,
+        target=audit_target,
+        ip_address=ip,
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, operator_name, action, audit_target, now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+    db.commit()
+
+    return result
 

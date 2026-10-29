@@ -15,11 +15,15 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models import AuditLog, Incident, IncidentNote, User
 from app.schemas import (
+    ForensicEvidencePacket,
     IncidentNoteCreateRequest,
     IncidentNoteResponse,
     IncidentResponse,
     IncidentStatusUpdateRequest,
     PaginatedIncidentsResponse,
+    PlaybookStepActor,
+    PlaybookStepCompletionRequest,
+    PlaybookStepCompletionResponse,
 )
 from app.services.auth import (
     get_current_user,
@@ -27,6 +31,9 @@ from app.services.auth import (
     require_authenticated_user,
 )
 from app.services.detection import compute_audit_hash
+from app.services.evidence_packet import EvidencePacketGenerator
+
+
 
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
@@ -373,3 +380,149 @@ def list_incident_notes(
         .all()
     )
     return list(notes)
+
+
+@router.get(
+    "/{incident_id}/evidence-packet",
+    response_model=ForensicEvidencePacket,
+    summary="Export deterministic forensic evidence packet for an incident",
+)
+def get_evidence_packet(
+    incident_id: str,
+    current_user: User = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Generate and return a structured forensic evidence packet for the specified incident.
+    Assembles stored incident details, correlated telemetry, detection rules,
+    threat intelligence, analyst notes, and relevant audit logs.
+    Computes a deterministic SHA-256 canonical package integrity digest
+    and records an immutable export event in the audit trail.
+    """
+    generator = EvidencePacketGenerator(db=db, exporter=current_user)
+    packet = generator.generate(incident_id=incident_id)
+    if packet is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident '{incident_id}' not found.",
+        )
+    return packet
+
+
+@router.post(
+    "/{incident_id}/playbook-step",
+    response_model=PlaybookStepCompletionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Record structured playbook step completion for an incident",
+)
+def record_playbook_step_completion(
+    incident_id: str,
+    payload: PlaybookStepCompletionRequest,
+    current_user: User = Depends(require_analyst_or_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Record an authorized analyst's manual completion and verification attestation
+    for a structured playbook step against an incident.
+
+    - Validates category against supported playbook categories:
+      containment, investigation, eradication, recovery.
+    - Enforces step-level deduplication per incident to prevent ambiguous or duplicate completions.
+    - Records completion as an IncidentNote (type 'playbook_step').
+    - Records an immutable AuditLog entry with SHA-256 integrity verification hash.
+    - Does NOT execute automated containment, process kills, or host isolation.
+    """
+    incident = db.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident '{incident_id}' not found.",
+        )
+
+    # Check for duplicate completion of this step for this incident
+    existing_notes = (
+        db.execute(
+            select(IncidentNote)
+            .where(
+                IncidentNote.incident_id == incident.id,
+                IncidentNote.note_type == "playbook_step",
+            )
+        )
+        .scalars()
+        .all()
+    )
+    step_tag = f"[PLAYBOOK_STEP:{payload.step_id}]"
+    for note in existing_notes:
+        if note.content.startswith(step_tag) or step_tag in note.content:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Playbook step '{payload.step_id}' has already been completed for incident '{incident_id}'. "
+                    f"Original completion recorded at {note.created_at.isoformat()} by {note.author_name}."
+                ),
+            )
+
+    now = datetime.now(timezone.utc)
+    operator = current_user.full_name or current_user.username
+    role = current_user.role
+
+    # Create IncidentNote with structured content
+    note_id = str(uuid.uuid4())
+    content = (
+        f"[PLAYBOOK_STEP:{payload.step_id}] [{payload.category.upper()}] {payload.step_description}\n\n"
+        f"Verification Notes: {payload.verification_notes}\n\n"
+        f"Attestation: Manual analyst sign-off recorded by {operator} ({role}). "
+        f"No automated containment action was executed."
+    )
+    note = IncidentNote(
+        id=note_id,
+        incident_id=incident.id,
+        author_name=operator,
+        author_role=role,
+        content=content,
+        note_type="playbook_step",
+        created_at=now,
+    )
+    db.add(note)
+
+    # Touch incident updated_at
+    incident.updated_at = now
+    db.add(incident)
+
+    # Create immutable AuditLog entry with SHA-256 hash
+    audit_id = str(uuid.uuid4())
+    action = f"PLAYBOOK_STEP_COMPLETED:{incident.id}:{payload.step_id}"
+    target = incident.affected_asset
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=operator,
+        role=role,
+        action=action,
+        target=target,
+        ip_address="127.0.0.1",
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, operator, action, target, now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+
+    db.commit()
+
+    return PlaybookStepCompletionResponse(
+        incident_id=incident.id,
+        step_id=payload.step_id,
+        category=payload.category,
+        step_description=payload.step_description,
+        verification_notes=payload.verification_notes,
+        note_id=note_id,
+        completed_at=now.isoformat(),
+        actor=PlaybookStepActor(
+            username=current_user.username,
+            full_name=operator,
+            role=role,
+        ),
+        remediation_status="analyst_attestation",
+        is_automated=False,
+    )

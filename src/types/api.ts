@@ -450,3 +450,165 @@ export interface InvestigationPlaybookResponse {
   playbook_steps: AIPlaybookSteps;
   disclaimer: string;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 09 Step 2: MITRE ATT&CK Enterprise Coverage Matrix
+// ---------------------------------------------------------------------------
+
+export interface MitreRuleSummary {
+  rule_id: string;
+  rule_code: string;
+  rule_name: string;
+  severity: string;
+  status: string;
+}
+
+export interface MitreTechniqueCoverage {
+  technique_id: string;
+  technique_name: string;
+  tactic_id: string;
+  is_covered: boolean;
+  active_rules_count: number;
+  mapped_rules: MitreRuleSummary[];
+  observed_incidents_count: number;
+  mapping_rationale?: string;
+}
+
+export interface MitreTacticCoverage {
+  tactic_id: string;
+  tactic_name: string;
+  description: string;
+  is_covered: boolean;
+  mapped_rules_count: number;
+  observed_incidents_count: number;
+  techniques: MitreTechniqueCoverage[];
+}
+
+export interface MitreMatrixSummary {
+  total_tactics: number;
+  covered_tactics: number;
+  total_techniques_catalog: number;
+  mapped_techniques_count: number;
+  overall_coverage_pct: number;
+  total_active_rules: number;
+  total_observed_incidents: number;
+  disclaimer: string;
+}
+
+export interface MitreMatrixResponse {
+  matrix_type: string;
+  generated_at: string;
+  summary: MitreMatrixSummary;
+  tactics: MitreTacticCoverage[];
+}
+
+// ---------------------------------------------------------------------------
+// Phase 09 Step 3: Detection Rule Simulator & Sigma Export
+// ---------------------------------------------------------------------------
+
+export interface SimulationMatchedEvent {
+  event_id: string;
+  event_type: string;
+  source_ip: string;
+  severity: string;
+  timestamp: string;
+}
+
+export interface SimulationResult {
+  rule_id: string;
+  rule_code: string;
+  events_scanned: number;
+  match_count: number;
+  matched_events: SimulationMatchedEvent[];
+  conditions_evaluated: string[];
+  unsupported_conditions: string[];
+  is_full_simulation: boolean;
+  evaluation_notes: string;
+  disclaimer: string;
+}
+
+export interface SigmaExportResponse {
+  rule_id: string;
+  rule_code: string;
+  sigma_yaml: string;
+  export_notes: string;
+  disclaimer: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 09 Step 4: Forensic Evidence Packet Generator
+// ---------------------------------------------------------------------------
+
+export interface ExporterInfo {
+  username: string;
+  full_name: string;
+  role: string;
+}
+
+export interface PacketIntegrityInfo {
+  algorithm: string;
+  digest: string;
+  canonicalization: string;
+  verified_at: string;
+  disclaimer: string;
+}
+
+export interface TimelineEntry {
+  timestamp: string | null;
+  event_type: string;
+  entry_id: string;
+  description: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface EvidenceMetadata {
+  association_methods: Record<string, string>;
+  limitations: string[];
+  export_audit_policy: string;
+}
+
+export interface ForensicEvidencePacket {
+  packet_id: string;
+  export_timestamp: string;
+  exporter: ExporterInfo;
+  incident: Record<string, unknown>;
+  timeline: TimelineEntry[];
+  security_events: Record<string, unknown>[];
+  detection_rules: Record<string, unknown>[];
+  threat_indicators: Record<string, unknown>[];
+  investigation_notes: Record<string, unknown>[];
+  audit_trail: Record<string, unknown>[];
+  evidence_metadata: EvidenceMetadata;
+  package_integrity: PacketIntegrityInfo;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 09 Step 5: Structured Playbook Task Completion
+// ---------------------------------------------------------------------------
+
+export interface PlaybookStepCompletionPayload {
+  step_id: string;
+  category: 'containment' | 'investigation' | 'eradication' | 'recovery' | string;
+  step_description: string;
+  verification_notes: string;
+}
+
+export interface PlaybookStepActor {
+  username: string;
+  full_name: string;
+  role: string;
+}
+
+export interface PlaybookStepCompletionResponse {
+  incident_id: string;
+  step_id: string;
+  category: string;
+  step_description: string;
+  verification_notes: string;
+  note_id: string;
+  completed_at: string;
+  actor: PlaybookStepActor;
+  remediation_status: string;
+  is_automated: boolean;
+  disclaimer: string;
+}

@@ -44,7 +44,14 @@ import type {
   AIIncidentAnalysisResponse,
   AIEventAnalysisResponse,
   InvestigationPlaybookResponse,
+  MitreMatrixResponse,
+  SimulationResult,
+  SigmaExportResponse,
+  ForensicEvidencePacket,
+  PlaybookStepCompletionPayload,
+  PlaybookStepCompletionResponse,
 } from '../types/api';
+
 
 import type {
   SecurityEvent,
@@ -810,6 +817,67 @@ export const api = {
     return request<InvestigationPlaybookResponse>(
       `/api/ai/investigation-playbook/${encodeURIComponent(ruleCode)}`,
       { signal }
+    );
+  },
+
+  /**
+   * Phase 09 APIs: MITRE ATT&CK, Simulation, Sigma, Evidence Packet & Playbook Step
+   */
+  async getMitreMatrix(signal?: AbortSignal): Promise<MitreMatrixResponse> {
+    return request<MitreMatrixResponse>('/api/mitre/matrix', { signal });
+  },
+
+  async simulateDetectionRule(
+    ruleId: string,
+    params?: { limit?: number; daysBack?: number },
+    signal?: AbortSignal
+  ): Promise<SimulationResult> {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.daysBack) qs.set('days_back', String(params.daysBack));
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request<SimulationResult>(
+      `/api/detection-rules/${encodeURIComponent(ruleId)}/simulate${query}`,
+      {
+        method: 'POST',
+        signal,
+      }
+    );
+  },
+
+  async exportSigmaRule(
+    ruleId: string,
+    signal?: AbortSignal
+  ): Promise<SigmaExportResponse> {
+    return request<SigmaExportResponse>(
+      `/api/detection-rules/${encodeURIComponent(ruleId)}/sigma`,
+      { signal }
+    );
+  },
+
+  async getEvidencePacket(
+    incidentId: string,
+    signal?: AbortSignal
+  ): Promise<ForensicEvidencePacket> {
+    return request<ForensicEvidencePacket>(
+      `/api/incidents/${encodeURIComponent(incidentId)}/evidence-packet`,
+      { signal }
+    );
+  },
+
+  async completePlaybookStep(
+    incidentId: string,
+    payload: PlaybookStepCompletionPayload,
+    signal?: AbortSignal
+  ): Promise<PlaybookStepCompletionResponse> {
+    return request<PlaybookStepCompletionResponse>(
+      `/api/incidents/${encodeURIComponent(incidentId)}/playbook-step`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal,
+      }
     );
   },
 };

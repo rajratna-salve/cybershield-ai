@@ -591,3 +591,237 @@ class InvestigationPlaybookResponse(BaseModel):
     playbook_steps: AIPlaybookSteps
     disclaimer: str
 
+
+# ---------------------------------------------------------------------------
+# MITRE ATT&CK Matrix & Coverage Engine Response Schemas
+# ---------------------------------------------------------------------------
+
+class MitreRuleSummary(BaseModel):
+    """Lightweight rule summary for MITRE technique mapping."""
+    id: str
+    code: str
+    name: str
+    severity: str
+    status: str
+    triggers_count: int = 0
+
+
+class MitreTechniqueCoverage(BaseModel):
+    """Coverage and incident details for a single MITRE technique."""
+    technique_id: str
+    technique_name: str
+    is_covered: bool
+    mapped_rules_count: int = 0
+    mapped_rules: List[MitreRuleSummary] = Field(default_factory=list)
+    observed_incidents_count: int = 0
+    mapping_rationale: Optional[str] = None
+
+
+class MitreTacticCoverage(BaseModel):
+    """Coverage details for a standard MITRE tactic containing techniques."""
+    tactic_id: str
+    tactic_name: str
+    description: str
+    is_covered: bool
+    mapped_rules_count: int = 0
+    observed_incidents_count: int = 0
+    techniques: List[MitreTechniqueCoverage] = Field(default_factory=list)
+
+
+class MitreMatrixSummary(BaseModel):
+    """High-level summary metrics for MITRE ATT&CK coverage."""
+    total_tactics: int
+    covered_tactics: int
+    total_techniques_catalog: int
+    mapped_techniques_count: int
+    overall_coverage_pct: float
+    total_active_rules: int
+    total_observed_incidents: int
+    disclaimer: str
+
+
+class MitreMatrixResponse(BaseModel):
+    """Complete MITRE ATT&CK Enterprise coverage matrix."""
+    matrix_type: str = "MITRE ATT&CK Enterprise Matrix"
+    generated_at: str
+    summary: MitreMatrixSummary
+    tactics: List[MitreTacticCoverage]
+
+
+# ---------------------------------------------------------------------------
+# Detection Rule Simulator & Sigma Export Response Schemas (Phase 09, Step 3)
+# ---------------------------------------------------------------------------
+
+class SimulationMatchedEvent(BaseModel):
+    """Reference to a security event that matched during simulation."""
+    event_id: str
+    event_type: str
+    source_ip: str
+    severity: str
+    timestamp: str
+
+
+class SimulationResult(BaseModel):
+    """Result of running a detection rule simulation against stored events."""
+    rule_id: str
+    rule_code: str
+    events_scanned: int
+    match_count: int
+    matched_events: List[SimulationMatchedEvent] = Field(default_factory=list)
+    conditions_evaluated: List[str] = Field(default_factory=list)
+    unsupported_conditions: List[str] = Field(default_factory=list)
+    is_full_simulation: bool
+    evaluation_notes: str
+    disclaimer: str
+
+
+class SigmaExportResponse(BaseModel):
+    """Sigma YAML export result for a detection rule."""
+    rule_id: str
+    rule_code: str
+    sigma_yaml: str
+    export_notes: str
+    disclaimer: str
+
+
+# ---------------------------------------------------------------------------
+# Forensic Evidence Packet Schemas (Phase 09, Step 4)
+# ---------------------------------------------------------------------------
+
+class ExporterInfo(BaseModel):
+    """Authenticated user exporting the forensic evidence packet."""
+    username: str
+    full_name: str
+    role: str
+
+
+class PacketIntegrityInfo(BaseModel):
+    """Cryptographic tamper-detection verification digest for the packet."""
+    algorithm: str = "SHA-256"
+    digest: str
+    canonicalization: str
+    verified_at: str
+    disclaimer: str
+
+
+class TimelineEntry(BaseModel):
+    """Chronological event entry in the forensic incident timeline."""
+    timestamp: Optional[str] = None
+    event_type: str
+    entry_id: str
+    description: str
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class EvidenceMetadata(BaseModel):
+    """Association methodologies, limitations, and audit policy."""
+    association_methods: Dict[str, str] = Field(default_factory=dict)
+    limitations: List[str] = Field(default_factory=list)
+    export_audit_policy: str
+
+
+class ForensicEvidencePacket(BaseModel):
+    """Structured, exportable forensic evidence packet for an incident."""
+    packet_id: str
+    export_timestamp: str
+    exporter: ExporterInfo
+    incident: Dict[str, Any]
+    timeline: List[TimelineEntry] = Field(default_factory=list)
+    security_events: List[Dict[str, Any]] = Field(default_factory=list)
+    detection_rules: List[Dict[str, Any]] = Field(default_factory=list)
+    threat_indicators: List[Dict[str, Any]] = Field(default_factory=list)
+    investigation_notes: List[Dict[str, Any]] = Field(default_factory=list)
+    audit_trail: List[Dict[str, Any]] = Field(default_factory=list)
+    evidence_metadata: EvidenceMetadata
+    package_integrity: PacketIntegrityInfo
+
+
+# ---------------------------------------------------------------------------
+# Structured Playbook Step Completion Schemas (Phase 09, Step 5)
+# ---------------------------------------------------------------------------
+
+class PlaybookStepCompletionRequest(BaseModel):
+    """Payload to record an analyst's completion of a structured playbook step."""
+    step_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Unique identifier for the playbook step (e.g. 'CS002-CONT-01')",
+    )
+    category: str = Field(
+        ...,
+        description="Playbook phase category: containment, investigation, eradication, recovery",
+    )
+    step_description: str = Field(
+        ...,
+        min_length=3,
+        max_length=500,
+        description="Description of the playbook step executed",
+    )
+    verification_notes: str = Field(
+        ...,
+        min_length=3,
+        max_length=2000,
+        description="Analyst verification findings and attestation notes",
+    )
+
+    @field_validator("step_id")
+    @classmethod
+    def validate_step_id(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("Playbook step_id cannot be empty or whitespace.")
+        return s
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: str) -> str:
+        s = v.strip().lower()
+        valid = {"containment", "investigation", "eradication", "recovery"}
+        if s not in valid:
+            raise ValueError(
+                f"Invalid playbook step category '{v}'. Must be one of: {', '.join(sorted(valid))}."
+            )
+        return s
+
+    @field_validator("step_description")
+    @classmethod
+    def validate_description(cls, v: str) -> str:
+        s = v.strip()
+        if len(s) < 3:
+            raise ValueError("step_description must be at least 3 characters.")
+        return s
+
+    @field_validator("verification_notes")
+    @classmethod
+    def validate_notes(cls, v: str) -> str:
+        s = v.strip()
+        if len(s) < 3:
+            raise ValueError("verification_notes must be at least 3 characters.")
+        return s
+
+
+class PlaybookStepActor(BaseModel):
+    """Analyst or administrator who executed and attested the step."""
+    username: str
+    full_name: str
+    role: str
+
+
+class PlaybookStepCompletionResponse(BaseModel):
+    """Response confirming recorded playbook step completion."""
+    incident_id: str
+    step_id: str
+    category: str
+    step_description: str
+    verification_notes: str
+    note_id: str
+    completed_at: str
+    actor: PlaybookStepActor
+    remediation_status: str = "analyst_attestation"
+    is_automated: bool = False
+    disclaimer: str = (
+        "This recorded completion reflects manual analyst sign-off and attestation. "
+        "No automated host isolation, process termination, or firewall changes were executed."
+    )
+
