@@ -65,6 +65,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuditLog, DetectionRule, Incident, SecurityEvent, ThreatIndicator
 from app.schemas import DetectionMatchResponse
+from app.services.alerting import AlertDispatcher
 
 
 def compute_audit_hash(
@@ -520,5 +521,13 @@ class DetectionEngine:
         )
         self.db.add(audit_entry)
         audit_logged = True
+
+        # Dispatch automated alert notifications across appropriate channels
+        try:
+            AlertDispatcher(self.db).dispatch_for_incident(
+                new_incident, top_match.rule_code, top_match.reason
+            )
+        except Exception:
+            pass  # Ensure alert notification dispatch does not abort incident creation
 
         return new_incident, audit_logged

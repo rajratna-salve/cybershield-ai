@@ -50,6 +50,22 @@ import type {
   ForensicEvidencePacket,
   PlaybookStepCompletionPayload,
   PlaybookStepCompletionResponse,
+  AlertNotificationApiResponse,
+  PaginatedAlertsApiResponse,
+  AlertSummaryApiResponse,
+  AlertAcknowledgePayload,
+  AlertSilencePayload,
+  SOCMetricsApiResponse,
+  GeneratedReportApiResponse,
+  PaginatedReportsApiResponse,
+  ReportGeneratePayload,
+  ConnectorApiResponse,
+  ConnectorCreatePayload,
+  ConnectorUpdatePayload,
+  ConnectorTestApiResponse,
+  ConnectorIngestPayload,
+  ConnectorIngestApiResponse,
+  ConnectorsSummaryApiResponse,
 } from '../types/api';
 
 
@@ -880,4 +896,232 @@ export const api = {
       }
     );
   },
+
+  async listAlerts(
+    params?: {
+      page?: number;
+      page_size?: number;
+      status?: string;
+      channel?: string;
+      severity?: string;
+      search?: string;
+    },
+    signal?: AbortSignal
+  ): Promise<PaginatedAlertsApiResponse> {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.page_size) query.set('page_size', String(params.page_size));
+    if (params?.status && params.status !== 'all') query.set('status', params.status);
+    if (params?.channel && params.channel !== 'all') query.set('channel', params.channel);
+    if (params?.severity && params.severity !== 'all') query.set('severity', params.severity);
+    if (params?.search) query.set('search', params.search);
+
+    const qs = query.toString();
+    return request<PaginatedAlertsApiResponse>(`/api/alerts${qs ? `?${qs}` : ''}`, { signal });
+  },
+
+  async getAlertSummary(signal?: AbortSignal): Promise<AlertSummaryApiResponse> {
+    return request<AlertSummaryApiResponse>('/api/alerts/summary', { signal });
+  },
+
+  async getAlert(alertId: string, signal?: AbortSignal): Promise<AlertNotificationApiResponse> {
+    return request<AlertNotificationApiResponse>(`/api/alerts/${encodeURIComponent(alertId)}`, { signal });
+  },
+
+  async acknowledgeAlert(
+    alertId: string,
+    payload?: AlertAcknowledgePayload,
+    signal?: AbortSignal
+  ): Promise<AlertNotificationApiResponse> {
+    return request<AlertNotificationApiResponse>(
+      `/api/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+        signal,
+      }
+    );
+  },
+
+  async silenceAlert(
+    alertId: string,
+    payload: AlertSilencePayload,
+    signal?: AbortSignal
+  ): Promise<AlertNotificationApiResponse> {
+    return request<AlertNotificationApiResponse>(
+      `/api/alerts/${encodeURIComponent(alertId)}/silence`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal,
+      }
+    );
+  },
+
+  async resolveAlert(alertId: string, signal?: AbortSignal): Promise<AlertNotificationApiResponse> {
+    return request<AlertNotificationApiResponse>(
+      `/api/alerts/${encodeURIComponent(alertId)}/resolve`,
+      {
+        method: 'POST',
+        signal,
+      }
+    );
+  },
+
+  async getSOCMetrics(signal?: AbortSignal): Promise<SOCMetricsApiResponse> {
+    return request<SOCMetricsApiResponse>('/api/reports/metrics', { signal });
+  },
+
+  async listReports(
+    params?: { page?: number; page_size?: number; report_type?: string; format?: string },
+    signal?: AbortSignal
+  ): Promise<PaginatedReportsApiResponse> {
+    const query = new URLSearchParams();
+    if (params?.page) query.set('page', String(params.page));
+    if (params?.page_size) query.set('page_size', String(params.page_size));
+    if (params?.report_type && params.report_type !== 'all') query.set('report_type', params.report_type);
+    if (params?.format && params.format !== 'all') query.set('format', params.format);
+
+    const qs = query.toString();
+    return request<PaginatedReportsApiResponse>(`/api/reports${qs ? `?${qs}` : ''}`, { signal });
+  },
+
+  async getReport(reportId: string, signal?: AbortSignal): Promise<GeneratedReportApiResponse> {
+    return request<GeneratedReportApiResponse>(`/api/reports/${encodeURIComponent(reportId)}`, { signal });
+  },
+
+  async generateReport(
+    payload: ReportGeneratePayload,
+    signal?: AbortSignal
+  ): Promise<GeneratedReportApiResponse> {
+    return request<GeneratedReportApiResponse>('/api/reports/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  async downloadReport(reportId: string, defaultFilename?: string): Promise<void> {
+    const url = `${API_BASE_URL}/api/reports/${encodeURIComponent(reportId)}/download`;
+    const headers: Record<string, string> = {};
+    if (authToken) {
+      headers['Authorization'] = `Bearer ${authToken}`;
+    }
+    const response = await fetch(url, { headers });
+    if (!response.ok) {
+      let errText = 'Failed to download report';
+      try {
+        const errJson = await response.json();
+        if (errJson?.detail) errText = errJson.detail;
+      } catch {
+        // fallback
+      }
+      throw new ApiClientError(errText, response.status);
+    }
+    const blob = await response.blob();
+    let filename = defaultFilename || `report-${reportId}`;
+    const disposition = response.headers.get('content-disposition');
+    if (disposition) {
+      const match = disposition.match(/filename=["']?([^"';]+)["']?/);
+      if (match && match[1]) {
+        filename = match[1];
+      }
+    }
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(blobUrl);
+  },
+
+  // ---------------------------------------------------------------------------
+  // Telemetry Connectors (Phase 10.3)
+  // ---------------------------------------------------------------------------
+
+  async getConnectors(
+    params?: { category?: string; status?: string },
+    signal?: AbortSignal
+  ): Promise<ConnectorsSummaryApiResponse> {
+    const searchParams = new URLSearchParams();
+    if (params?.category) searchParams.set('category', params.category);
+    if (params?.status) searchParams.set('status', params.status);
+    const qs = searchParams.toString();
+    return request<ConnectorsSummaryApiResponse>(`/api/connectors${qs ? `?${qs}` : ''}`, { signal });
+  },
+
+  async getConnectorById(id: string, signal?: AbortSignal): Promise<ConnectorApiResponse> {
+    return request<ConnectorApiResponse>(`/api/connectors/${encodeURIComponent(id)}`, { signal });
+  },
+
+  async createConnector(
+    payload: ConnectorCreatePayload,
+    signal?: AbortSignal
+  ): Promise<ConnectorApiResponse> {
+    return request<ConnectorApiResponse>('/api/connectors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  async updateConnector(
+    id: string,
+    payload: ConnectorUpdatePayload,
+    signal?: AbortSignal
+  ): Promise<ConnectorApiResponse> {
+    return request<ConnectorApiResponse>(`/api/connectors/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  async deleteConnector(
+    id: string,
+    signal?: AbortSignal
+  ): Promise<{ status: string; id: string; name: string }> {
+    return request<{ status: string; id: string; name: string }>(
+      `/api/connectors/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+        signal,
+      }
+    );
+  },
+
+  async testConnector(id: string, signal?: AbortSignal): Promise<ConnectorTestApiResponse> {
+    return request<ConnectorTestApiResponse>(
+      `/api/connectors/${encodeURIComponent(id)}/test`,
+      {
+        method: 'POST',
+        signal,
+      }
+    );
+  },
+
+  async ingestConnectorTelemetry(
+    id: string,
+    payload?: ConnectorIngestPayload,
+    signal?: AbortSignal
+  ): Promise<ConnectorIngestApiResponse> {
+    return request<ConnectorIngestApiResponse>(
+      `/api/connectors/${encodeURIComponent(id)}/ingest`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+        signal,
+      }
+    );
+  },
 };
+
+export { api as apiClient };

@@ -239,3 +239,109 @@ class ThreatIndicator(Base):
         nullable=False,
     )
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AlertNotification(Base):
+    """
+    Automated Alert Notification model.
+    Represents an actionable alert dispatched across internal and external notification channels
+    (e.g., PagerDuty, Slack, Email, Webhook) triggered by security incidents and high-severity detections.
+    """
+
+    __tablename__ = "alert_notifications"
+
+    id = Column(String(64), primary_key=True, index=True)
+    incident_id = Column(
+        String(64),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    rule_code = Column(String(64), nullable=True, index=True)
+    title = Column(String(256), nullable=False)
+    severity = Column(String(16), nullable=False, index=True)  # critical, high, medium, low
+    channel = Column(String(64), nullable=False, index=True)   # PagerDuty, Slack, Email, Webhook
+    status = Column(String(32), default="dispatched", nullable=False, index=True)  # dispatched, acknowledged, muted, resolved
+    target_asset = Column(String(256), nullable=False)
+    summary = Column(Text, nullable=False)
+    payload_json = Column(Text, nullable=True)  # JSON formatted simulated webhook/payload body
+    dispatched_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    acknowledged_by = Column(String(128), nullable=True)
+    acknowledged_role = Column(String(64), nullable=True)
+    silence_reason = Column(String(256), nullable=True)
+    silenced_until = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
+    )
+
+    incident = relationship("Incident")
+
+
+class GeneratedReport(Base):
+    """
+    Generated SOC Operational & Compliance Report model.
+    Stores metadata, generated content, report type, format, and creator attribution.
+    """
+
+    __tablename__ = "generated_reports"
+
+    id = Column(String(64), primary_key=True, index=True)
+    report_type = Column(String(64), nullable=False, index=True)  # executive_ops, compliance_audit, mitre_posture, incident_postmortem
+    title = Column(String(256), nullable=False)
+    format = Column(String(16), nullable=False)  # json, csv, html
+    period = Column(String(128), nullable=False)
+    summary = Column(Text, nullable=False)
+    content = Column(Text, nullable=False)  # Serialized JSON, CSV text, or HTML document
+    file_size_bytes = Column(Integer, default=0, nullable=False)
+    created_by = Column(String(128), nullable=False)
+    created_role = Column(String(64), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
+    )
+
+
+class IntegrationConnector(Base):
+    """
+    Persistent Telemetry Ingestion Connector model.
+    Monitors and persists configuration and metrics for external ingestion streams:
+    Syslog, Webhook, AWS CloudTrail, Okta, CrowdStrike Falcon, Azure Sentinel, osquery, generic JSON.
+    """
+
+    __tablename__ = "integration_connectors"
+
+    id = Column(String(64), primary_key=True, index=True)
+    name = Column(String(128), nullable=False, unique=True, index=True)
+    connector_type = Column(String(64), nullable=False, index=True)  # syslog, webhook, aws_cloudtrail, okta, crowdstrike, azure_sentinel, osquery, generic_json
+    category = Column(String(64), nullable=False, default="network")  # cloud, identity, edr, network, siem
+    status = Column(String(32), nullable=False, default="disconnected", index=True)  # connected, degraded, disconnected, error
+    description = Column(Text, nullable=True)
+    config = Column(Text, nullable=True)  # JSON-encoded configuration / parameters
+    events_ingested_count = Column(Integer, default=0, nullable=False)
+    events_per_sec = Column(Integer, default=0, nullable=False)
+    last_heartbeat_at = Column(DateTime(timezone=True), nullable=True)
+    last_event_at = Column(DateTime(timezone=True), nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_by = Column(String(128), nullable=False)
+    created_role = Column(String(64), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

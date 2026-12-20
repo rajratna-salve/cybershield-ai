@@ -825,3 +825,312 @@ class PlaybookStepCompletionResponse(BaseModel):
         "No automated host isolation, process termination, or firewall changes were executed."
     )
 
+
+# ---------------------------------------------------------------------------
+# Alert Notification Schemas (Phase 10, Step 1)
+# ---------------------------------------------------------------------------
+
+class AlertNotificationResponse(BaseModel):
+    """Dispatched alert notification representation."""
+    id: str
+    incident_id: Optional[str] = None
+    rule_code: Optional[str] = None
+    title: str
+    severity: str
+    channel: str
+    status: str
+    target_asset: str
+    summary: str
+    payload_json: Optional[str] = None
+    dispatched_at: datetime
+    acknowledged_at: Optional[datetime] = None
+    acknowledged_by: Optional[str] = None
+    acknowledged_role: Optional[str] = None
+    silence_reason: Optional[str] = None
+    silenced_until: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaginatedAlertsResponse(BaseModel):
+    """Paginated alert notification list."""
+    items: List[AlertNotificationResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class AlertAcknowledgeRequest(BaseModel):
+    """Payload to acknowledge an active alert."""
+    note: Optional[str] = Field(None, max_length=500, description="Optional analyst triage note")
+
+
+class AlertSilenceRequest(BaseModel):
+    """Payload to silence/mute an alert recurrence."""
+    silence_duration_minutes: int = Field(
+        default=60,
+        ge=5,
+        le=1440,
+        description="Duration in minutes to suppress recurrences (5 to 1440 minutes)",
+    )
+    reason: str = Field(
+        ...,
+        min_length=3,
+        max_length=256,
+        description="Justification for suppressing alert recurrences",
+    )
+
+
+class BulkAlertAcknowledgeRequest(BaseModel):
+    """Payload to acknowledge multiple alerts simultaneously."""
+    alert_ids: List[str] = Field(..., min_length=1, max_length=100)
+
+
+class ChannelSummary(BaseModel):
+    """Per-channel alert count summary."""
+    channel: str
+    total_count: int
+    active_count: int
+
+
+class AlertSummaryResponse(BaseModel):
+    """High-level alert queue and channel health statistics."""
+    total_alerts: int
+    active_alerts: int
+    acknowledged_alerts: int
+    muted_alerts: int
+    resolved_alerts: int
+    by_channel: List[ChannelSummary]
+    by_severity: Dict[str, int]
+    rate_limiter_active: bool = True
+
+
+# ---------------------------------------------------------------------------
+# SOC Metrics & Report Generation Schemas (Phase 10, Step 2)
+# ---------------------------------------------------------------------------
+
+class MetricDefinition(BaseModel):
+    """Formal definition, formula, and source for an operational metric."""
+    name: str
+    unit: str
+    definition: str
+    trustworthy_source: str
+    sample_count: int
+    status: str
+
+
+class TargetedAssetSummary(BaseModel):
+    """Most frequently targeted asset summary."""
+    asset: str
+    count: int
+    highest_severity: str
+
+
+class AnalystResolutionStat(BaseModel):
+    """Case resolution count by assigned analyst."""
+    analyst: str
+    resolved_count: int
+
+
+class SOCMetricsResponse(BaseModel):
+    """Empirical SOC operational performance metrics response."""
+    total_incidents: int
+    active_incidents: int
+    resolved_incidents: int
+    mttd_minutes: Optional[float] = None
+    mttd_seconds: Optional[float] = None
+    mttd_sample_count: int
+    mttd_status: str
+    mttc_minutes: Optional[float] = None
+    mttc_seconds: Optional[float] = None
+    mttc_sample_count: int
+    mttc_status: str
+    mttr_minutes: Optional[float] = None
+    mttr_seconds: Optional[float] = None
+    mttr_sample_count: int
+    mttr_status: str
+    severity_breakdown: Dict[str, int]
+    status_breakdown: Dict[str, int]
+    top_targeted_assets: List[TargetedAssetSummary]
+    analyst_resolution_stats: List[AnalystResolutionStat]
+    definitions: Dict[str, MetricDefinition]
+    generated_at: str
+
+
+class ReportGenerateRequest(BaseModel):
+    """Payload to trigger generation of an on-demand report."""
+    report_type: str = Field(
+        ...,
+        description="Type of report: executive_ops, compliance_audit, mitre_posture, incident_postmortem",
+    )
+    format: str = Field(
+        default="json",
+        description="Export format: json, csv, html",
+    )
+    incident_id: Optional[str] = Field(
+        None,
+        description="Optional incident ID for incident_postmortem reports",
+    )
+
+    @field_validator("report_type")
+    @classmethod
+    def validate_type(cls, v: str) -> str:
+        s = v.strip().lower()
+        valid = {"executive_ops", "compliance_audit", "mitre_posture", "incident_postmortem"}
+        if s not in valid:
+            raise ValueError(f"Invalid report_type '{v}'. Allowed types: {', '.join(sorted(valid))}")
+        return s
+
+    @field_validator("format")
+    @classmethod
+    def validate_format(cls, v: str) -> str:
+        s = v.strip().lower()
+        valid = {"json", "csv", "html"}
+        if s not in valid:
+            raise ValueError(f"Invalid format '{v}'. Allowed formats: {', '.join(sorted(valid))}")
+        return s
+
+
+class GeneratedReportResponse(BaseModel):
+    """Summary of a generated and persisted report."""
+    id: str
+    report_type: str
+    title: str
+    format: str
+    period: str
+    summary: str
+    file_size_bytes: int
+    created_by: str
+    created_role: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaginatedReportsResponse(BaseModel):
+    """Paginated list of generated reports."""
+    items: List[GeneratedReportResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+# ---------------------------------------------------------------------------
+# Integration Connectors (Phase 10.3)
+# ---------------------------------------------------------------------------
+
+VALID_CONNECTOR_TYPES = {
+    "syslog",
+    "webhook",
+    "aws_cloudtrail",
+    "okta",
+    "crowdstrike",
+    "azure_sentinel",
+    "osquery",
+    "generic_json",
+}
+
+VALID_CONNECTOR_STATUSES = {"connected", "degraded", "disconnected", "error"}
+VALID_CONNECTOR_CATEGORIES = {"cloud", "identity", "edr", "network", "siem"}
+
+
+class ConnectorResponse(BaseModel):
+    """Persistent telemetry integration connector representation."""
+    id: str
+    name: str
+    connector_type: str
+    category: str
+    status: str
+    description: Optional[str] = None
+    config: Optional[str] = None
+    events_ingested_count: int
+    events_per_sec: int
+    last_heartbeat_at: Optional[datetime] = None
+    last_event_at: Optional[datetime] = None
+    error_message: Optional[str] = None
+    created_by: str
+    created_role: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorCreateRequest(BaseModel):
+    """Payload to provision a new telemetry connector."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=2, max_length=128)
+    connector_type: str = Field(..., pattern="^(syslog|webhook|aws_cloudtrail|okta|crowdstrike|azure_sentinel|osquery|generic_json)$")
+    category: Optional[str] = Field("network", pattern="^(cloud|identity|edr|network|siem)$")
+    description: Optional[str] = None
+    config: Optional[str] = None
+    events_per_sec: Optional[int] = Field(0, ge=0)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("Connector name cannot be blank.")
+        return s
+
+
+class ConnectorUpdateRequest(BaseModel):
+    """Payload to update an existing connector."""
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(None, min_length=2, max_length=128)
+    status: Optional[str] = Field(None, pattern="^(connected|degraded|disconnected|error)$")
+    category: Optional[str] = Field(None, pattern="^(cloud|identity|edr|network|siem)$")
+    description: Optional[str] = None
+    config: Optional[str] = None
+    events_per_sec: Optional[int] = Field(None, ge=0)
+    error_message: Optional[str] = None
+
+
+class ConnectorTestResponse(BaseModel):
+    """Result of active connectivity or health ping handshake."""
+    connector_id: str
+    status: str  # "success" or "failed"
+    latency_ms: float
+    handshake_status: str
+    tested_at: datetime
+    details: Dict[str, Any]
+
+
+class ConnectorIngestRequest(BaseModel):
+    """Payload to simulate ingestion of telemetry event through connector."""
+    model_config = ConfigDict(extra="forbid")
+    source_ip: Optional[str] = Field("198.51.100.45", max_length=64)
+    destination_ip: Optional[str] = Field("10.0.0.1", max_length=64)
+    port: Optional[int] = Field(443, ge=1, le=65535)
+    protocol: Optional[str] = Field("TCP", max_length=16)
+    event_type: Optional[str] = Field("Stream Telemetry", max_length=128)
+    severity: Optional[str] = Field("medium", pattern="^(critical|high|medium|low)$")
+    status: Optional[str] = Field("flagged", pattern="^(blocked|flagged|allowed)$")
+    mitre_tactic: Optional[str] = Field(None, max_length=256)
+    raw_payload: Optional[str] = None
+
+
+class ConnectorIngestResponse(BaseModel):
+    """Result of telemetry event ingestion via connector."""
+    connector_id: str
+    event_id: str
+    events_ingested_count: int
+    ingested_at: datetime
+    status: str
+
+
+class ConnectorsSummaryResponse(BaseModel):
+    """List of all connectors with aggregate operational metrics."""
+    items: List[ConnectorResponse]
+    total: int
+    connected_count: int
+    degraded_count: int
+    disconnected_count: int
+    error_count: int
+    total_events_ingested: int
+    total_events_per_sec: int
+

@@ -346,6 +346,27 @@ test('api client exports AI analysis methods', () => {
   assert.equal(typeof api.getPlaybook, 'function');
 });
 
+test('api client exports alert and reporting methods', () => {
+  assert.equal(typeof api.listAlerts, 'function');
+  assert.equal(typeof api.getAlertSummary, 'function');
+  assert.equal(typeof api.acknowledgeAlert, 'function');
+  assert.equal(typeof api.silenceAlert, 'function');
+  assert.equal(typeof api.getSOCMetrics, 'function');
+  assert.equal(typeof api.listReports, 'function');
+  assert.equal(typeof api.generateReport, 'function');
+  assert.equal(typeof api.downloadReport, 'function');
+});
+
+test('api client exports telemetry connector methods', () => {
+  assert.equal(typeof api.getConnectors, 'function');
+  assert.equal(typeof api.getConnectorById, 'function');
+  assert.equal(typeof api.createConnector, 'function');
+  assert.equal(typeof api.updateConnector, 'function');
+  assert.equal(typeof api.deleteConnector, 'function');
+  assert.equal(typeof api.testConnector, 'function');
+  assert.equal(typeof api.ingestConnectorTelemetry, 'function');
+});
+
 test('AI analysis response schema structure validation', () => {
   const mockAnalysis: AIIncidentAnalysisResponse = {
     analysis_type: 'Rule-Based Security Analysis',

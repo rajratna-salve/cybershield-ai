@@ -1,33 +1,137 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   Check,
   VolumeX,
   Radio,
   MessageSquare,
+  RefreshCw,
+  Clock,
+  ShieldAlert,
+  CheckCheck,
 } from 'lucide-react';
-import { MOCK_ALERTS } from '../data/mockData';
+import { api } from '../api/client';
 import { Badge } from '../components/common/Badge';
 import { DemoNotice } from '../components/common/DemoNotice';
-import type { AlertNotification } from '../types';
+import { ErrorMessage } from '../components/common/ErrorMessage';
+import { Modal } from '../components/common/Modal';
+import type {
+  AlertNotificationApiResponse,
+  AlertSummaryApiResponse,
+} from '../types/api';
 
 export const AlertsPage: React.FC = () => {
-  const [alerts, setAlerts] = useState<AlertNotification[]>(MOCK_ALERTS);
-  const [channelFilter, setChannelFilter] = useState('all');
+  const [alerts, setAlerts] = useState<AlertNotificationApiResponse[]>([]);
+  const [summary, setSummary] = useState<AlertSummaryApiResponse | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleStatusChange = (id: string, status: AlertNotification['status']) => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status } : a))
-    );
+  // Filters
+  const [channelFilter, setChannelFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [severityFilter, setSeverityFilter] = useState<string>('all');
+
+  // Action states
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [silenceModalAlert, setSilenceModalAlert] = useState<AlertNotificationApiResponse | null>(null);
+  const [silenceDuration, setSilenceDuration] = useState<number>(60);
+  const [silenceReason, setSilenceReason] = useState<string>('');
+  const [silenceSubmitting, setSilenceSubmitting] = useState<boolean>(false);
+
+  const fetchAlertsAndSummary = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [alertsRes, summaryRes] = await Promise.all([
+        api.listAlerts({
+          page: 1,
+          page_size: 100,
+          channel: channelFilter !== 'all' ? channelFilter : undefined,
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+          severity: severityFilter !== 'all' ? severityFilter : undefined,
+        }),
+        api.getAlertSummary(),
+      ]);
+      setAlerts(alertsRes.items);
+      setSummary(summaryRes);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to retrieve live alert notifications.';
+      setError(msg);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [channelFilter, statusFilter, severityFilter]);
+
+  useEffect(() => {
+    fetchAlertsAndSummary();
+  }, [fetchAlertsAndSummary]);
+
+  const handleAcknowledge = async (alertId: string) => {
+    setActionLoadingId(alertId);
+    try {
+      const updated = await api.acknowledgeAlert(alertId);
+      setAlerts((prev) => prev.map((a) => (a.id === alertId ? updated : a)));
+      // Refresh summary counters
+      api.getAlertSummary().then(setSummary).catch(() => {});
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to acknowledge alert.';
+      alert(msg);
+    } finally {
+      setActionLoadingId(null);
+    }
   };
 
-  const filteredAlerts = alerts.filter(
-    (a) => channelFilter === 'all' || a.channel.includes(channelFilter)
-  );
+  const handleSilenceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!silenceModalAlert) return;
+    if (silenceReason.trim().length < 3) {
+      alert('Please enter a valid justification for muting recurrence (min 3 characters).');
+      return;
+    }
+
+    setSilenceSubmitting(true);
+    try {
+      const updated = await api.silenceAlert(silenceModalAlert.id, {
+        silence_duration_minutes: silenceDuration,
+        reason: silenceReason.trim(),
+      });
+      setAlerts((prev) => prev.map((a) => (a.id === silenceModalAlert.id ? updated : a)));
+      setSilenceModalAlert(null);
+      setSilenceReason('');
+      api.getAlertSummary().then(setSummary).catch(() => {});
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to silence alert.';
+      alert(msg);
+    } finally {
+      setSilenceSubmitting(false);
+    }
+  };
+
+  const handleResolve = async (alertId: string) => {
+    setActionLoadingId(alertId);
+    try {
+      const updated = await api.resolveAlert(alertId);
+      setAlerts((prev) => prev.map((a) => (a.id === alertId ? updated : a)));
+      api.getAlertSummary().then(setSummary).catch(() => {});
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to resolve alert.';
+      alert(msg);
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  // Find channel counts from summary
+  const pagerDutyCount =
+    summary?.by_channel.find((c) => c.channel.toLowerCase().includes('pagerduty'))?.active_count ?? 0;
+  const slackCount =
+    summary?.by_channel.find((c) => c.channel.toLowerCase().includes('slack'))?.active_count ?? 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <DemoNotice customMessage="Alert dispatch simulation routing critical findings to external webhooks and on-call rotations." />
+      <DemoNotice customMessage="Simulated External Alert Delivery — Database-backed alert notification pipeline. Alert lifecycle states and audit logs persist in the database; PagerDuty, Slack, Email, and Webhook deliveries are simulated locally with no external network transmission." />
+
+      {error && <ErrorMessage message={error} onRetry={fetchAlertsAndSummary} />}
 
       {/* Overview Cards */}
       <div className="grid-3">
@@ -37,10 +141,10 @@ export const AlertsPage: React.FC = () => {
             <span>PagerDuty Escalation</span>
           </div>
           <div style={{ fontSize: '1.4rem', fontWeight: 800, marginTop: '0.4rem' }}>
-            Active (P1/P2)
+            {pagerDutyCount > 0 ? `${pagerDutyCount} Active (P1/P2)` : 'Standby (0 Active)'}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-            Immediate phone/SMS wake-up policy for Critical severity events.
+            Simulated on-call wake-up payload for Critical severity events (no live external PagerDuty transmission).
           </div>
         </div>
 
@@ -50,10 +154,10 @@ export const AlertsPage: React.FC = () => {
             <span>Slack #soc-critical Webhook</span>
           </div>
           <div style={{ fontSize: '1.4rem', fontWeight: 800, marginTop: '0.4rem' }}>
-            Connected
+            {slackCount > 0 ? `${slackCount} Active Dispatches` : 'All Acknowledged'}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-            Streaming rich alert cards with interactive 1-click containment buttons.
+            Simulated Slack alert card generation with interactive local SOC triage workflows.
           </div>
         </div>
 
@@ -63,26 +167,26 @@ export const AlertsPage: React.FC = () => {
             <span>Alert Rate Limiter</span>
           </div>
           <div style={{ fontSize: '1.4rem', fontWeight: 800, marginTop: '0.4rem' }}>
-            Deduping Active
+            {summary?.rate_limiter_active ? 'Deduping Active' : 'Off'}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-            Suppresses duplicate alerts for identical source IPs within 5 minutes.
+            Suppresses duplicate alerts for identical incidents on the same channel within 15 minutes.
           </div>
         </div>
       </div>
 
       {/* Alerts Table */}
       <div className="card">
-        <div className="card-header">
+        <div className="card-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
           <div className="card-title">
             <Bell size={18} color="var(--color-primary)" />
-            <span>Dispatched Alert History</span>
+            <span>Dispatched Alert Notifications ({alerts.length})</span>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
             <select
               className="select"
-              style={{ width: '180px' }}
+              style={{ width: '150px' }}
               value={channelFilter}
               onChange={(e) => setChannelFilter(e.target.value)}
             >
@@ -90,7 +194,44 @@ export const AlertsPage: React.FC = () => {
               <option value="PagerDuty">PagerDuty</option>
               <option value="Slack">Slack</option>
               <option value="Email">Email</option>
+              <option value="Webhook">Webhook</option>
             </select>
+
+            <select
+              className="select"
+              style={{ width: '150px' }}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="all">All Statuses</option>
+              <option value="dispatched">Dispatched</option>
+              <option value="acknowledged">Acknowledged</option>
+              <option value="muted">Muted</option>
+              <option value="resolved">Resolved</option>
+            </select>
+
+            <select
+              className="select"
+              style={{ width: '130px' }}
+              value={severityFilter}
+              onChange={(e) => setSeverityFilter(e.target.value)}
+            >
+              <option value="all">All Severities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+
+            <button
+              onClick={fetchAlertsAndSummary}
+              className="btn btn-secondary btn-sm"
+              disabled={isLoading}
+              title="Refresh alert feed"
+            >
+              <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
 
@@ -99,7 +240,7 @@ export const AlertsPage: React.FC = () => {
             <thead>
               <tr>
                 <th>Alert ID & Time</th>
-                <th>Alert Title</th>
+                <th>Alert Title & Target</th>
                 <th>Severity</th>
                 <th>Dispatch Channel</th>
                 <th>Triage Status</th>
@@ -107,74 +248,193 @@ export const AlertsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredAlerts.map((alert) => (
-                <tr key={alert.id}>
-                  <td>
-                    <div style={{ fontWeight: 600, fontSize: '0.8rem' }}>{alert.id}</div>
-                    <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>
-                      {alert.timestamp}
-                    </div>
-                  </td>
-                  <td style={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                    {alert.title}
-                  </td>
-                  <td>
-                    <Badge variant={alert.severity} showDot>
-                      {alert.severity}
-                    </Badge>
-                  </td>
-                  <td style={{ fontSize: '0.8rem' }}>
-                    <code>{alert.channel}</code>
-                  </td>
-                  <td>
-                    <span
-                      style={{
-                        fontSize: '0.75rem',
-                        fontWeight: 600,
-                        color:
-                          alert.status === 'dispatched'
-                            ? 'var(--severity-critical)'
-                            : alert.status === 'acknowledged'
-                            ? 'var(--severity-low)'
-                            : 'var(--text-muted)',
-                      }}
-                    >
-                      {alert.status.toUpperCase()}
-                    </span>
-                  </td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      {alert.status === 'dispatched' ? (
-                        <button
-                          onClick={() => handleStatusChange(alert.id, 'acknowledged')}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          <Check size={13} />
-                          Acknowledge
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--severity-low)', fontWeight: 600 }}>
-                          ✓ Acknowledged
-                        </span>
-                      )}
-
-                      {alert.status !== 'muted' && (
-                        <button
-                          onClick={() => handleStatusChange(alert.id, 'muted')}
-                          className="btn btn-ghost btn-sm"
-                          title="Mute alert recurrence"
-                        >
-                          <VolumeX size={13} />
-                        </button>
-                      )}
-                    </div>
+              {isLoading && alerts.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                    Loading live alert notifications...
                   </td>
                 </tr>
-              ))}
+              ) : alerts.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                    No alerts matching the selected filter criteria.
+                  </td>
+                </tr>
+              ) : (
+                alerts.map((alertItem) => (
+                  <tr key={alertItem.id}>
+                    <td>
+                      <div style={{ fontWeight: 600, fontSize: '0.8rem' }}>{alertItem.id}</div>
+                      <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>
+                        {new Date(alertItem.created_at).toLocaleString()}
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                        {alertItem.title}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
+                        Asset: <code>{alertItem.target_asset}</code>
+                        {alertItem.rule_code && <span style={{ marginLeft: '0.5rem' }}>Rule: <code>{alertItem.rule_code}</code></span>}
+                      </div>
+                    </td>
+                    <td>
+                      <Badge variant={alertItem.severity} showDot>
+                        {alertItem.severity}
+                      </Badge>
+                    </td>
+                    <td style={{ fontSize: '0.8rem' }}>
+                      <code>{alertItem.channel}</code>
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                        Simulated delivery
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '4px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          color:
+                            alertItem.status === 'dispatched'
+                              ? 'var(--severity-critical)'
+                              : alertItem.status === 'acknowledged'
+                              ? '#16A34A'
+                              : alertItem.status === 'muted'
+                              ? '#CA8A04'
+                              : 'var(--text-muted)',
+                        }}
+                      >
+                        {alertItem.status === 'dispatched' && <ShieldAlert size={12} />}
+                        {alertItem.status === 'acknowledged' && <CheckCheck size={12} />}
+                        {alertItem.status === 'muted' && <Clock size={12} />}
+                        {alertItem.status.toUpperCase()}
+                      </span>
+                      {alertItem.acknowledged_by && (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                          by {alertItem.acknowledged_by}
+                        </div>
+                      )}
+                      {alertItem.silence_reason && (
+                        <div style={{ fontSize: '0.7rem', color: '#CA8A04', marginTop: '0.15rem' }}>
+                          Muted: {alertItem.silence_reason}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                        {alertItem.status === 'dispatched' && (
+                          <button
+                            onClick={() => handleAcknowledge(alertItem.id)}
+                            disabled={actionLoadingId === alertItem.id}
+                            className="btn btn-secondary btn-sm"
+                            title="Acknowledge alert"
+                          >
+                            <Check size={13} />
+                            <span>Acknowledge</span>
+                          </button>
+                        )}
+
+                        {alertItem.status !== 'muted' && alertItem.status !== 'resolved' && (
+                          <button
+                            onClick={() => {
+                              setSilenceModalAlert(alertItem);
+                              setSilenceReason('');
+                            }}
+                            className="btn btn-ghost btn-sm"
+                            title="Mute alert recurrence"
+                          >
+                            <VolumeX size={13} />
+                          </button>
+                        )}
+
+                        {alertItem.status === 'acknowledged' && (
+                          <button
+                            onClick={() => handleResolve(alertItem.id)}
+                            disabled={actionLoadingId === alertItem.id}
+                            className="btn btn-ghost btn-sm"
+                            title="Mark as resolved"
+                          >
+                            Resolve
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Silence/Mute Recurrence Modal */}
+      {silenceModalAlert && (
+        <Modal
+          isOpen={true}
+          onClose={() => setSilenceModalAlert(null)}
+          title={`Mute Alert Recurrence: ${silenceModalAlert.id}`}
+          subtitle="Suppress repeated notifications for this finding during maintenance or triage."
+        >
+          <form onSubmit={handleSilenceSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Suppression Duration
+              </label>
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                value={silenceDuration}
+                onChange={(e) => setSilenceDuration(Number(e.target.value))}
+              >
+                <option value={15}>15 Minutes</option>
+                <option value={30}>30 Minutes</option>
+                <option value={60}>1 Hour</option>
+                <option value={120}>2 Hours</option>
+                <option value={360}>6 Hours</option>
+                <option value={1440}>24 Hours</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Justification & Triage Notes <span style={{ color: 'var(--severity-critical)' }}>*</span>
+              </label>
+              <textarea
+                className="input"
+                style={{ width: '100%', minHeight: '80px', resize: 'vertical' }}
+                placeholder="e.g., Scheduled penetration testing on subnet; secondary firewall rules active."
+                value={silenceReason}
+                onChange={(e) => setSilenceReason(e.target.value)}
+                required
+                minLength={3}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setSilenceModalAlert(null)}
+                disabled={silenceSubmitting}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={silenceSubmitting || silenceReason.trim().length < 3}
+              >
+                {silenceSubmitting ? 'Muting...' : 'Confirm Silence'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };

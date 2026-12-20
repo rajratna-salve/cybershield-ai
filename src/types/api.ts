@@ -612,3 +612,231 @@ export interface PlaybookStepCompletionResponse {
   is_automated: boolean;
   disclaimer: string;
 }
+
+// ---------------------------------------------------------------------------
+// Alert Notifications Types (Phase 10, Step 1)
+// ---------------------------------------------------------------------------
+
+export interface AlertNotificationApiResponse {
+  id: string;
+  incident_id: string | null;
+  rule_code: string | null;
+  title: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  channel: string;
+  status: 'dispatched' | 'acknowledged' | 'muted' | 'resolved';
+  target_asset: string;
+  summary: string;
+  payload_json: string | null;
+  dispatched_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  acknowledged_role: string | null;
+  silence_reason: string | null;
+  silenced_until: string | null;
+  created_at: string;
+}
+
+export interface PaginatedAlertsApiResponse {
+  items: AlertNotificationApiResponse[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ChannelSummaryApiResponse {
+  channel: string;
+  total_count: number;
+  active_count: number;
+}
+
+export interface AlertSummaryApiResponse {
+  total_alerts: number;
+  active_alerts: number;
+  acknowledged_alerts: number;
+  muted_alerts: number;
+  resolved_alerts: number;
+  by_channel: ChannelSummaryApiResponse[];
+  by_severity: Record<string, number>;
+  rate_limiter_active: boolean;
+}
+
+export interface AlertAcknowledgePayload {
+  note?: string;
+}
+
+export interface AlertSilencePayload {
+  silence_duration_minutes: number;
+  reason: string;
+}
+
+// ---------------------------------------------------------------------------
+// SOC Metrics & Report Generation Types (Phase 10, Step 2)
+// ---------------------------------------------------------------------------
+
+export interface MetricDefinitionApiResponse {
+  name: string;
+  unit: string;
+  definition: string;
+  trustworthy_source: string;
+  sample_count: number;
+  status: 'available' | 'unavailable';
+}
+
+export interface TargetedAssetApiResponse {
+  asset: string;
+  count: number;
+  highest_severity: 'critical' | 'high' | 'medium' | 'low';
+}
+
+export interface AnalystResolutionStatApiResponse {
+  analyst: string;
+  resolved_count: number;
+}
+
+export interface SOCMetricsApiResponse {
+  total_incidents: number;
+  active_incidents: number;
+  resolved_incidents: number;
+  mttd_minutes: number | null;
+  mttd_seconds: number | null;
+  mttd_sample_count: number;
+  mttd_status: 'available' | 'unavailable';
+  mttc_minutes: number | null;
+  mttc_seconds: number | null;
+  mttc_sample_count: number;
+  mttc_status: 'available' | 'unavailable';
+  mttr_minutes: number | null;
+  mttr_seconds: number | null;
+  mttr_sample_count: number;
+  mttr_status: 'available' | 'unavailable';
+  severity_breakdown: Record<string, number>;
+  status_breakdown: Record<string, number>;
+  top_targeted_assets: TargetedAssetApiResponse[];
+  analyst_resolution_stats: AnalystResolutionStatApiResponse[];
+  definitions: Record<string, MetricDefinitionApiResponse>;
+  generated_at: string;
+}
+
+export interface GeneratedReportApiResponse {
+  id: string;
+  report_type: 'executive_ops' | 'compliance_audit' | 'mitre_posture' | 'incident_postmortem' | string;
+  title: string;
+  format: 'json' | 'csv' | 'html' | string;
+  period: string;
+  summary: string;
+  file_size_bytes: number;
+  created_by: string;
+  created_role: string;
+  created_at: string;
+}
+
+export interface PaginatedReportsApiResponse {
+  items: GeneratedReportApiResponse[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ReportGeneratePayload {
+  report_type: 'executive_ops' | 'compliance_audit' | 'mitre_posture' | 'incident_postmortem';
+  format: 'json' | 'csv' | 'html';
+  incident_id?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry Connectors (Phase 10.3)
+// ---------------------------------------------------------------------------
+
+export type ConnectorType =
+  | 'syslog'
+  | 'webhook'
+  | 'aws_cloudtrail'
+  | 'okta'
+  | 'crowdstrike'
+  | 'azure_sentinel'
+  | 'osquery'
+  | 'generic_json';
+
+export type ConnectorStatus = 'connected' | 'degraded' | 'disconnected' | 'error';
+export type ConnectorCategory = 'cloud' | 'identity' | 'edr' | 'network' | 'siem';
+
+export interface ConnectorApiResponse {
+  id: string;
+  name: string;
+  connector_type: ConnectorType | string;
+  category: ConnectorCategory | string;
+  status: ConnectorStatus | string;
+  description?: string | null;
+  config?: string | null;
+  events_ingested_count: number;
+  events_per_sec: number;
+  last_heartbeat_at?: string | null;
+  last_event_at?: string | null;
+  error_message?: string | null;
+  created_by: string;
+  created_role: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConnectorCreatePayload {
+  name: string;
+  connector_type: ConnectorType | string;
+  category?: ConnectorCategory | string;
+  description?: string;
+  config?: string;
+  events_per_sec?: number;
+}
+
+export interface ConnectorUpdatePayload {
+  name?: string;
+  status?: ConnectorStatus | string;
+  category?: ConnectorCategory | string;
+  description?: string;
+  config?: string;
+  events_per_sec?: number;
+  error_message?: string;
+}
+
+export interface ConnectorTestApiResponse {
+  connector_id: string;
+  status: 'success' | 'failed' | string;
+  latency_ms: number;
+  handshake_status: string;
+  tested_at: string;
+  details: Record<string, unknown>;
+}
+
+export interface ConnectorIngestPayload {
+  source_ip?: string;
+  destination_ip?: string;
+  port?: number;
+  protocol?: string;
+  event_type?: string;
+  severity?: 'critical' | 'high' | 'medium' | 'low';
+  status?: 'blocked' | 'flagged' | 'allowed';
+  mitre_tactic?: string;
+  raw_payload?: string;
+}
+
+export interface ConnectorIngestApiResponse {
+  connector_id: string;
+  event_id: string;
+  events_ingested_count: number;
+  ingested_at: string;
+  status: string;
+}
+
+export interface ConnectorsSummaryApiResponse {
+  items: ConnectorApiResponse[];
+  total: number;
+  connected_count: number;
+  degraded_count: number;
+  disconnected_count: number;
+  error_count: number;
+  total_events_ingested: number;
+  total_events_per_sec: number;
+}

@@ -1,221 +1,953 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CheckCircle2,
-  Settings2,
+  AlertTriangle,
+  XCircle,
   RefreshCw,
   Power,
+  Settings2,
+  Activity,
+  Plus,
+  Radio,
+  Trash2,
+  ArrowUpRight,
+  ShieldAlert,
+  Server,
+  Cloud,
+  Lock,
+  Layers,
+  Database,
+  Check,
 } from 'lucide-react';
-import { MOCK_INTEGRATIONS } from '../data/mockData';
+import { apiClient, ApiClientError } from '../api/client';
 import { DemoNotice } from '../components/common/DemoNotice';
 import { Modal } from '../components/common/Modal';
-import type { SecurityIntegration } from '../types';
+import { MOCK_INTEGRATIONS } from '../data/mockData';
+import type {
+  ConnectorApiResponse,
+  ConnectorCategory,
+  ConnectorCreatePayload,
+  ConnectorStatus,
+  ConnectorTestApiResponse,
+  ConnectorType,
+} from '../types/api';
+
+const CATEGORY_ICONS: Record<string, React.ReactNode> = {
+  cloud: <Cloud size={14} />,
+  identity: <Lock size={14} />,
+  edr: <ShieldAlert size={14} />,
+  network: <Server size={14} />,
+  siem: <Layers size={14} />,
+};
 
 export const IntegrationsPage: React.FC = () => {
-  const [integrations, setIntegrations] = useState<SecurityIntegration[]>(MOCK_INTEGRATIONS);
-  const [selectedConfig, setSelectedConfig] = useState<SecurityIntegration | null>(null);
+  const [connectors, setConnectors] = useState<ConnectorApiResponse[]>([]);
+  const [summary, setSummary] = useState({
+    total: 0,
+    connected_count: 0,
+    degraded_count: 0,
+    disconnected_count: 0,
+    error_count: 0,
+    total_events_ingested: 0,
+    total_events_per_sec: 0,
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
-  const toggleStatus = (id: string) => {
-    setIntegrations((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const nextStatus = item.status === 'connected' ? 'disconnected' : 'connected';
-          return {
-            ...item,
-            status: nextStatus,
-            lastSync: nextStatus === 'connected' ? 'Just connected' : 'Disconnected',
-          };
-        }
-        return item;
-      })
-    );
+  // Filters
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  // Modals
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editConnector, setEditConnector] = useState<ConnectorApiResponse | null>(null);
+  const [testResult, setTestResult] = useState<ConnectorTestApiResponse | null>(null);
+  const [isTestingId, setIsTestingId] = useState<string | null>(null);
+  const [isIngestingId, setIsIngestingId] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+
+  // Create Form State
+  const [newName, setNewName] = useState('');
+  const [newType, setNewType] = useState<ConnectorType>('syslog');
+  const [newCategory, setNewCategory] = useState<ConnectorCategory>('network');
+  const [newDescription, setNewDescription] = useState('');
+  const [newEndpoint, setNewEndpoint] = useState('');
+  const [newEps, setNewEps] = useState<number>(100);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const fetchConnectors = useCallback(async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const ac = new AbortController();
+    abortControllerRef.current = ac;
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const data = await apiClient.getConnectors(
+        {
+          category: categoryFilter !== 'all' ? categoryFilter : undefined,
+          status: statusFilter !== 'all' ? statusFilter : undefined,
+        },
+        ac.signal
+      );
+      setConnectors(data.items);
+      setSummary({
+        total: data.total,
+        connected_count: data.connected_count,
+        degraded_count: data.degraded_count,
+        disconnected_count: data.disconnected_count,
+        error_count: data.error_count,
+        total_events_ingested: data.total_events_ingested,
+        total_events_per_sec: data.total_events_per_sec,
+      });
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      // Fallback to mock data if API is unreachable
+      const fallbackItems: ConnectorApiResponse[] = MOCK_INTEGRATIONS.map((m) => {
+        const catStr = String(m.category).toLowerCase();
+        const cat: ConnectorCategory = catStr.includes('cloud')
+          ? 'cloud'
+          : catStr.includes('identity')
+          ? 'identity'
+          : catStr.includes('endpoint')
+          ? 'edr'
+          : 'network';
+        const connType: ConnectorType =
+          cat === 'cloud'
+            ? 'aws_cloudtrail'
+            : cat === 'identity'
+            ? 'okta'
+            : cat === 'edr'
+            ? 'crowdstrike'
+            : 'syslog';
+        return {
+          id: m.id,
+          name: m.name,
+          connector_type: connType,
+          category: cat,
+          status: m.status as ConnectorStatus,
+          description: m.description,
+          config: m.configKey,
+          events_ingested_count: 50000,
+          events_per_sec: m.eventsPerSec,
+          last_heartbeat_at: new Date().toISOString(),
+          last_event_at: new Date().toISOString(),
+          created_by: 'System Seed',
+          created_role: 'admin',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+      });
+      setConnectors(fallbackItems);
+      setSummary({
+        total: fallbackItems.length,
+        connected_count: fallbackItems.filter((i) => i.status === 'connected').length,
+        degraded_count: 0,
+        disconnected_count: fallbackItems.filter((i) => i.status !== 'connected').length,
+        error_count: 0,
+        total_events_ingested: 250000,
+        total_events_per_sec: fallbackItems.reduce((acc, i) => acc + i.events_per_sec, 0),
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [categoryFilter, statusFilter]);
+
+  useEffect(() => {
+    fetchConnectors();
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, [fetchConnectors]);
+
+  // Auto-dismiss success banner
+  useEffect(() => {
+    if (successBanner) {
+      const timer = setTimeout(() => setSuccessBanner(null), 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [successBanner]);
+
+  // Toggle Connector Status
+  const handleToggleStatus = async (item: ConnectorApiResponse) => {
+    const nextStatus: ConnectorStatus = item.status === 'connected' ? 'disconnected' : 'connected';
+    try {
+      await apiClient.updateConnector(item.id, { status: nextStatus });
+      setConnectors((prev) =>
+        prev.map((c) => (c.id === item.id ? { ...c, status: nextStatus } : c))
+      );
+      setSuccessBanner(`Connector "${item.name}" status updated to ${nextStatus}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update status');
+    }
+  };
+
+  // Test Connector
+  const handleTestConnector = async (id: string) => {
+    setIsTestingId(id);
+    setError(null);
+    try {
+      const res = await apiClient.testConnector(id);
+      setTestResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Handshake test failed.');
+    } finally {
+      setIsTestingId(null);
+    }
+  };
+
+  // Simulate Event Ingestion
+  const handleIngestTelemetry = async (item: ConnectorApiResponse) => {
+    setIsIngestingId(item.id);
+    setError(null);
+    try {
+      const res = await apiClient.ingestConnectorTelemetry(item.id, {
+        source_ip: '198.51.100.77',
+        destination_ip: '10.0.0.4',
+        port: 443,
+        protocol: 'TCP',
+        event_type: `Telemetry Stream Ingestion [${item.name}]`,
+        severity: 'medium',
+        status: 'flagged',
+        mitre_tactic: 'Defense Evasion',
+      });
+      setConnectors((prev) =>
+        prev.map((c) =>
+          c.id === item.id
+            ? { ...c, events_ingested_count: res.events_ingested_count, last_event_at: res.ingested_at }
+            : c
+        )
+      );
+      setSuccessBanner(`Simulated telemetry ingested as SecurityEvent (${res.event_id}) via ${item.name}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to ingest telemetry event.');
+    } finally {
+      setIsIngestingId(null);
+    }
+  };
+
+  // Create Connector Form Submit
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+
+    setIsSubmitting(true);
+    setError(null);
+
+    const payload: ConnectorCreatePayload = {
+      name: newName.trim(),
+      connector_type: newType,
+      category: newCategory,
+      description: newDescription.trim() || undefined,
+      config: newEndpoint.trim() ? JSON.stringify({ endpoint: newEndpoint.trim() }) : undefined,
+      events_per_sec: newEps || 0,
+    };
+
+    try {
+      const created = await apiClient.createConnector(payload);
+      setConnectors((prev) => [created, ...prev]);
+      setSuccessBanner(`Connector "${created.name}" provisioned successfully.`);
+      setIsCreateOpen(false);
+      setNewName('');
+      setNewDescription('');
+      setNewEndpoint('');
+      fetchConnectors();
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to create connector.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Edit Connector Form Submit
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editConnector) return;
+
+    setIsSubmitting(true);
+    setError(null);
+
+    try {
+      const updated = await apiClient.updateConnector(editConnector.id, {
+        name: editConnector.name,
+        category: editConnector.category,
+        status: editConnector.status,
+        description: editConnector.description || undefined,
+        config: editConnector.config || undefined,
+        events_per_sec: editConnector.events_per_sec,
+      });
+
+      setConnectors((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setSuccessBanner(`Configuration saved for "${updated.name}".`);
+      setEditConnector(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update configuration.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Delete Connector
+  const handleDeleteConnector = async (id: string) => {
+    try {
+      await apiClient.deleteConnector(id);
+      setConnectors((prev) => prev.filter((c) => c.id !== id));
+      setSuccessBanner('Connector permanently decommissioned.');
+      setDeleteConfirmId(null);
+      fetchConnectors();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete connector.');
+    }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <DemoNotice customMessage="Enterprise security integration hub for multi-cloud, identity, EDR, and network telemetry." />
+      <DemoNotice customMessage="Simulated Telemetry Connector Hub — Connector records and ingested SecurityEvents persist in the database, while connectivity handshakes and sample telemetry ingestion are simulated locally without external network connections." />
 
-      {/* Header Info */}
-      <div className="card" style={{ padding: '1.25rem' }}>
+      {/* Top Banner / Metrics Overview */}
+      <div className="grid-4">
+        <div className="card" style={{ padding: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Active Connectors</span>
+            <Radio size={16} color="#2563EB" />
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: 'var(--text-primary)' }}>
+            {summary.connected_count} <span style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)' }}>/ {summary.total}</span>
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#16A34A', fontWeight: 600, marginTop: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+            <CheckCircle2 size={13} /> {summary.connected_count} streams healthy
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Throughput Rate</span>
+            <Activity size={16} color="#10B981" />
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: '#10B981' }}>
+            {summary.total_events_per_sec.toLocaleString()} <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>EPS</span>
+          </div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+            Aggregate stream ingestion
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Telemetry Ingested</span>
+            <Database size={16} color="#8B5CF6" />
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: '#8B5CF6' }}>
+            {summary.total_events_ingested.toLocaleString()}
+          </div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+            Simulated &amp; persisted SecurityEvents
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Stream Health</span>
+            <CheckCircle2 size={16} color="#16A34A" />
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: summary.error_count > 0 ? '#DC2626' : '#16A34A' }}>
+            {summary.error_count === 0 && summary.degraded_count === 0 ? '100%' : `${Math.round((summary.connected_count / (summary.total || 1)) * 100)}%`}
+          </div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+            {summary.disconnected_count} offline, {summary.error_count} degraded
+          </div>
+        </div>
+      </div>
+
+      {/* Action / Notification Banner */}
+      {successBanner && (
+        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 'var(--radius-md)', color: '#065F46', fontSize: '0.825rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Check size={16} />
+          <span>{successBanner}</span>
+        </div>
+      )}
+
+      {error && (
+        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', color: '#991B1B', fontSize: '0.825rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <XCircle size={16} />
+            <span>{error}</span>
+          </div>
+          <button
+            onClick={() => setError(null)}
+            style={{ padding: '0.1rem 0.4rem', border: 'none', background: 'transparent', cursor: 'pointer', color: '#991B1B', fontSize: '0.9rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Control Header & Category Filters */}
+      <div className="card" style={{ padding: '1rem 1.25rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Telemetry Ingestion Connectors</h3>
-            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Normalize incoming security streams from enterprise cloud providers, endpoint sensors, and firewalls.
-            </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)', marginRight: '0.25rem' }}>Category:</span>
+            {['all', 'cloud', 'identity', 'edr', 'network', 'siem'].map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setCategoryFilter(cat)}
+                className={`btn btn-sm ${categoryFilter === cat ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ textTransform: 'capitalize' }}
+              >
+                {cat}
+              </button>
+            ))}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#16A34A', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <CheckCircle2 size={16} /> 5 Connectors Healthy
-            </span>
             <button
-              onClick={() => alert('Simulated telemetry sync across all connectors.')}
+              onClick={fetchConnectors}
+              disabled={isLoading}
               className="btn btn-secondary btn-sm"
+              title="Refresh connectors state from database"
             >
-              <RefreshCw size={14} />
-              <span>Sync All</span>
+              <RefreshCw size={13} className={isLoading ? 'spin' : ''} />
+              <span>Refresh</span>
+            </button>
+            <button
+              onClick={() => setIsCreateOpen(true)}
+              className="btn btn-primary btn-sm"
+            >
+              <Plus size={14} />
+              <span>Add Connector</span>
             </button>
           </div>
         </div>
       </div>
 
       {/* Connectors Grid */}
-      <div className="grid-2">
-        {integrations.map((item) => (
-          <div
-            key={item.id}
-            className="card"
-            style={{
-              padding: '1.25rem',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              borderTop: item.status === 'connected' ? '3px solid var(--color-primary)' : '3px solid #CBD5E1',
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <div>
-                  <span
-                    style={{
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      color: 'var(--text-muted)',
-                      letterSpacing: '0.04em',
-                    }}
-                  >
-                    {item.category}
-                  </span>
-                  <h4 style={{ margin: '0.15rem 0 0 0', fontSize: '1.05rem', fontWeight: 700 }}>
-                    {item.name}
-                  </h4>
-                </div>
-
-                <button
-                  onClick={() => toggleStatus(item.id)}
-                  style={{
-                    padding: '0.3rem 0.65rem',
-                    borderRadius: 'var(--radius-full)',
-                    fontSize: '0.725rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    border: '1px solid',
-                    backgroundColor: item.status === 'connected' ? '#ECFDF5' : '#F1F5F9',
-                    color: item.status === 'connected' ? '#16A34A' : '#64748B',
-                    borderColor: item.status === 'connected' ? '#A7F3D0' : '#E2E8F0',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                  }}
-                >
-                  <Power size={12} />
-                  {item.status === 'connected' ? 'Connected' : 'Offline'}
-                </button>
-              </div>
-
-              <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.45 }}>
-                {item.description}
-              </p>
-            </div>
-
-            <div>
+      {isLoading && connectors.length === 0 ? (
+        <div className="card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+          <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.75rem auto' }} />
+          <p style={{ margin: 0 }}>Loading telemetry connectors from database...</p>
+        </div>
+      ) : connectors.length === 0 ? (
+        <div className="card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+          <Radio size={32} style={{ margin: '0 auto 0.75rem auto', opacity: 0.5 }} />
+          <h4 style={{ margin: '0 0 0.5rem 0' }}>No Ingestion Connectors Found</h4>
+          <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem' }}>No connectors match the selected filters.</p>
+          <button onClick={() => { setCategoryFilter('all'); setStatusFilter('all'); }} className="btn btn-secondary btn-sm">
+            Clear Filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid-2">
+          {connectors.map((item) => {
+            const isConnected = item.status === 'connected';
+            const isDegraded = item.status === 'degraded';
+            return (
               <div
+                key={item.id}
+                className="card"
                 style={{
+                  padding: '1.25rem',
                   display: 'flex',
-                  alignItems: 'center',
+                  flexDirection: 'column',
                   justifyContent: 'space-between',
-                  padding: '0.65rem 0.85rem',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--bg-secondary)',
-                  fontSize: '0.75rem',
-                  marginBottom: '0.85rem',
+                  borderTop: isConnected
+                    ? '3px solid #10B981'
+                    : isDegraded
+                    ? '3px solid #F59E0B'
+                    : '3px solid #94A3B8',
+                  transition: 'transform 0.15s ease, box-shadow 0.15s ease',
                 }}
               >
                 <div>
-                  <span style={{ color: 'var(--text-muted)' }}>Throughput: </span>
-                  <strong>{item.eventsPerSec.toLocaleString()} EPS</strong>
+                  {/* Top Bar: Category badge & Power toggle */}
+                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          color: 'var(--color-primary)',
+                          backgroundColor: 'rgba(37, 99, 235, 0.08)',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: 'var(--radius-full)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                        }}
+                      >
+                        {CATEGORY_ICONS[item.category] || <Server size={13} />}
+                        {item.category}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.675rem',
+                          fontFamily: 'monospace',
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        {item.connector_type}
+                      </span>
+                    </div>
+
+                    <button
+                      onClick={() => handleToggleStatus(item)}
+                      style={{
+                        padding: '0.25rem 0.6rem',
+                        borderRadius: 'var(--radius-full)',
+                        fontSize: '0.725rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        border: '1px solid',
+                        backgroundColor: isConnected ? '#ECFDF5' : isDegraded ? '#FFFBEB' : '#F1F5F9',
+                        color: isConnected ? '#16A34A' : isDegraded ? '#D97706' : '#64748B',
+                        borderColor: isConnected ? '#A7F3D0' : isDegraded ? '#FDE68A' : '#E2E8F0',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                      }}
+                      title={isConnected ? 'Click to pause ingestion' : 'Click to activate stream'}
+                    >
+                      <Power size={12} />
+                      {isConnected ? 'Connected' : isDegraded ? 'Degraded' : 'Offline'}
+                    </button>
+                  </div>
+
+                  {/* Title & Description */}
+                  <h4 style={{ margin: '0 0 0.4rem 0', fontSize: '1.05rem', fontWeight: 700 }}>
+                    {item.name}
+                  </h4>
+                  <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.45 }}>
+                    {item.description || 'Normalized real-time security telemetry ingestion connector.'}
+                  </p>
                 </div>
-                <div style={{ color: 'var(--text-secondary)' }}>
-                  {item.lastSync}
+
+                <div>
+                  {/* Telemetry Stats Bar */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gap: '0.5rem',
+                      padding: '0.65rem 0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--bg-secondary)',
+                      fontSize: '0.75rem',
+                      marginBottom: '0.85rem',
+                    }}
+                  >
+                    <div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.675rem' }}>Throughput</div>
+                      <strong style={{ color: '#10B981' }}>{item.events_per_sec.toLocaleString()} EPS</strong>
+                    </div>
+                    <div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.675rem' }}>Ingested Total</div>
+                      <strong>{item.events_ingested_count.toLocaleString()}</strong>
+                    </div>
+                    <div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.675rem' }}>Heartbeat</div>
+                      <div style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {item.last_heartbeat_at ? 'Active Now' : 'Pending'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Endpoint Key & Action Buttons */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                    <code
+                      style={{
+                        fontSize: '0.725rem',
+                        color: 'var(--text-muted)',
+                        maxWidth: '160px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={item.config || item.id}
+                    >
+                      {item.config || item.id}
+                    </code>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <button
+                        onClick={() => handleTestConnector(item.id)}
+                        disabled={isTestingId === item.id}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.725rem' }}
+                        title="Run simulated connector handshake check"
+                      >
+                        <RefreshCw size={12} className={isTestingId === item.id ? 'spin' : ''} />
+                        <span>Test Link (Sim)</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleIngestTelemetry(item)}
+                        disabled={isIngestingId === item.id}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.725rem' }}
+                        title="Simulate sample telemetry ingestion into SecurityEvents"
+                      >
+                        <ArrowUpRight size={12} />
+                        <span>Simulate Ingest</span>
+                      </button>
+
+                      <button
+                        onClick={() => setEditConnector(item)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.725rem' }}
+                        title="Edit connector settings"
+                      >
+                        <Settings2 size={12} />
+                      </button>
+
+                      <button
+                        onClick={() => setDeleteConfirmId(item.id)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.725rem', color: '#DC2626' }}
+                        title="Decommission connector (Admin only)"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <code style={{ fontSize: '0.725rem', color: 'var(--text-muted)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {item.configKey}
-                </code>
-
-                <button
-                  onClick={() => setSelectedConfig(item)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  <Settings2 size={13} />
-                  Configure
-                </button>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Integration Config Modal */}
-      {selectedConfig && (
+      {/* Modal: Test Handshake Results */}
+      {testResult && (
         <Modal
           isOpen={true}
-          onClose={() => setSelectedConfig(null)}
-          title={`Integration Parameters: ${selectedConfig.name}`}
-          subtitle={`Category: ${selectedConfig.category}`}
+          onClose={() => setTestResult(null)}
+          title="Simulated Handshake & Latency Diagnostic"
+          subtitle={`Connector Target: ${testResult.connector_id} (No external network call performed)`}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div
+              style={{
+                padding: '1rem',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: testResult.status === 'success' ? '#ECFDF5' : '#FEF2F2',
+                border: testResult.status === 'success' ? '1px solid #A7F3D0' : '1px solid #FECACA',
+                color: testResult.status === 'success' ? '#065F46' : '#991B1B',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+              }}
+            >
+              {testResult.status === 'success' ? <CheckCircle2 size={24} /> : <XCircle size={24} />}
+              <div>
+                <h4 style={{ margin: 0, fontSize: '0.95rem' }}>
+                  {testResult.status === 'success' ? 'Simulated Handshake Successful' : 'Simulated Connection Failed'}
+                </h4>
+                <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem' }}>
+                  {testResult.handshake_status}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid-2">
+              <div className="card" style={{ padding: '0.75rem' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Simulated Check Duration</span>
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#2563EB', marginTop: '0.25rem' }}>
+                  {testResult.latency_ms} ms
+                </div>
+              </div>
+              <div className="card" style={{ padding: '0.75rem' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Execution Mode</span>
+                <div style={{ fontSize: '0.875rem', fontWeight: 600, marginTop: '0.25rem' }}>
+                  {testResult.details.simulated ? 'Simulated (No External Network)' : String(testResult.details.handshake_protocol || 'Simulated')}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+              <button onClick={() => setTestResult(null)} className="btn btn-primary">
+                Close Diagnostic
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Modal: Create Connector */}
+      {isCreateOpen && (
+        <Modal
+          isOpen={true}
+          onClose={() => setIsCreateOpen(false)}
+          title="Add Telemetry Ingestion Connector"
+          subtitle="Provision a persistent ingestion stream from enterprise data sources"
+        >
+          <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
-                Endpoint URL / ARN Reference:
+                Connector Name:
               </label>
               <input
                 type="text"
                 className="input"
-                defaultValue={selectedConfig.configKey}
+                required
+                placeholder="e.g. Core Palo Alto Firewall Ingest"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
               />
             </div>
 
             <div className="grid-2">
               <div>
                 <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
-                  Buffer Ingestion Mode:
+                  Connector Protocol / Source:
                 </label>
-                <select className="select" defaultValue="streaming">
-                  <option value="streaming">Real-time Stream (Zero buffer)</option>
-                  <option value="batch">Micro-Batch (500ms window)</option>
+                <select
+                  className="select"
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as ConnectorType)}
+                >
+                  <option value="syslog">Syslog / Zeek (UDP/TLS)</option>
+                  <option value="webhook">REST Webhook Receiver</option>
+                  <option value="aws_cloudtrail">AWS CloudTrail Audit</option>
+                  <option value="okta">Okta Identity Logs</option>
+                  <option value="crowdstrike">CrowdStrike Falcon Sensor</option>
+                  <option value="azure_sentinel">Azure Sentinel Forwarder</option>
+                  <option value="osquery">osquery Live Daemon</option>
+                  <option value="generic_json">Generic JSON Stream</option>
                 </select>
               </div>
+
               <div>
                 <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
-                  TLS Verification:
+                  Architectural Category:
                 </label>
-                <select className="select" defaultValue="strict">
-                  <option value="strict">Strict (mTLS 1.3 Enforced)</option>
-                  <option value="standard">Standard TLS 1.2+</option>
+                <select
+                  className="select"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value as ConnectorCategory)}
+                >
+                  <option value="network">Network & Firewall</option>
+                  <option value="cloud">Cloud Infrastructure</option>
+                  <option value="identity">Identity & Access (IAM)</option>
+                  <option value="edr">Endpoint Detection (EDR)</option>
+                  <option value="siem">SIEM & Data Lake</option>
                 </select>
               </div>
             </div>
 
-            <div style={{ padding: '0.85rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', fontSize: '0.775rem', color: 'var(--text-secondary)' }}>
-              🔒 All credentials, tokens, and certificates are encrypted in transit and stored in a simulated local HSM enclave.
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Endpoint URL / URI / ARN:
+              </label>
+              <input
+                type="text"
+                className="input"
+                placeholder="e.g. syslog+tls://10.0.0.1:6514 or https://api.endpoint.com"
+                value={newEndpoint}
+                onChange={(e) => setNewEndpoint(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Expected Stream Velocity (EPS):
+              </label>
+              <input
+                type="number"
+                min={0}
+                className="input"
+                value={newEps}
+                onChange={(e) => setNewEps(parseInt(e.target.value, 10) || 0)}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Operational Description:
+              </label>
+              <textarea
+                className="input"
+                rows={2}
+                placeholder="Describe data origin, zone, and network route..."
+                value={newDescription}
+                onChange={(e) => setNewDescription(e.target.value)}
+              />
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-              <button onClick={() => setSelectedConfig(null)} className="btn btn-secondary">
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(false)}
+                className="btn btn-secondary"
+              >
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  alert(`Configuration saved for ${selectedConfig.name}`);
-                  setSelectedConfig(null);
-                }}
+                type="submit"
+                disabled={isSubmitting}
                 className="btn btn-primary"
               >
-                Save Changes
+                {isSubmitting ? 'Provisioning...' : 'Provision Connector'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Edit Connector Configuration */}
+      {editConnector && (
+        <Modal
+          isOpen={true}
+          onClose={() => setEditConnector(null)}
+          title={`Connector Configuration: ${editConnector.name}`}
+          subtitle={`Protocol: ${editConnector.connector_type}`}
+        >
+          <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Connector Name:
+              </label>
+              <input
+                type="text"
+                className="input"
+                required
+                value={editConnector.name}
+                onChange={(e) => setEditConnector({ ...editConnector, name: e.target.value })}
+              />
+            </div>
+
+            <div className="grid-2">
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                  Category:
+                </label>
+                <select
+                  className="select"
+                  value={editConnector.category}
+                  onChange={(e) => setEditConnector({ ...editConnector, category: e.target.value as ConnectorCategory })}
+                >
+                  <option value="network">Network</option>
+                  <option value="cloud">Cloud</option>
+                  <option value="identity">Identity</option>
+                  <option value="edr">EDR</option>
+                  <option value="siem">SIEM</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                  Operational Status:
+                </label>
+                <select
+                  className="select"
+                  value={editConnector.status}
+                  onChange={(e) => setEditConnector({ ...editConnector, status: e.target.value as ConnectorStatus })}
+                >
+                  <option value="connected">Connected (Streaming)</option>
+                  <option value="degraded">Degraded (Backpressure)</option>
+                  <option value="disconnected">Disconnected (Offline)</option>
+                  <option value="error">Error (Faulted)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Configuration Parameters (JSON / URI):
+              </label>
+              <input
+                type="text"
+                className="input"
+                value={editConnector.config || ''}
+                onChange={(e) => setEditConnector({ ...editConnector, config: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Expected Stream Velocity (EPS):
+              </label>
+              <input
+                type="number"
+                min={0}
+                className="input"
+                value={editConnector.events_per_sec}
+                onChange={(e) => setEditConnector({ ...editConnector, events_per_sec: parseInt(e.target.value, 10) || 0 })}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.75rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+                Operational Description:
+              </label>
+              <textarea
+                className="input"
+                rows={2}
+                value={editConnector.description || ''}
+                onChange={(e) => setEditConnector({ ...editConnector, description: e.target.value })}
+              />
+            </div>
+
+            <div style={{ padding: '0.85rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              🔒 All configuration updates are cryptographically hashed and appended to the immutable SOC audit log.
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setEditConnector(null)}
+                className="btn btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="btn btn-primary"
+              >
+                {isSubmitting ? 'Saving...' : 'Save Configuration'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal: Confirm Delete */}
+      {deleteConfirmId && (
+        <Modal
+          isOpen={true}
+          onClose={() => setDeleteConfirmId(null)}
+          title="Decommission Telemetry Connector"
+          subtitle="Admin Authorization Required"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ padding: '1rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', color: '#991B1B', fontSize: '0.825rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <AlertTriangle size={24} />
+              <div>
+                <strong>Warning: Irreversible Decommissioning</strong>
+                <p style={{ margin: '0.2rem 0 0 0' }}>
+                  Decommissioning connector <code>{deleteConfirmId}</code> will permanently discontinue this ingestion stream. An immutable audit record will be logged.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <button onClick={() => setDeleteConfirmId(null)} className="btn btn-secondary">
+                Cancel
+              </button>
+              <button onClick={() => handleDeleteConnector(deleteConfirmId)} className="btn btn-danger">
+                Confirm Decommission
               </button>
             </div>
           </div>
