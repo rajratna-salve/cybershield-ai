@@ -376,3 +376,36 @@ class TestEndpointCompatibility:
     def test_audit_logs_endpoints_still_work(self, client):
         resp = client.get("/api/audit-logs")
         assert resp.status_code == 200
+
+
+class TestEventIngestionAuthAndRBAC:
+    """Verify POST /api/events/ingest enforces JWT authentication and analyst/admin RBAC."""
+
+    _payload = {
+        "source_ip": "192.168.1.50",
+        "destination_ip": "10.0.0.10",
+        "port": 443,
+        "protocol": "HTTPS",
+        "event_type": "Authorized Telemetry Check",
+        "severity": "low",
+        "status": "allowed",
+    }
+
+    def test_unauthenticated_ingest_rejected(self, unauthenticated_client):
+        resp = unauthenticated_client.post("/api/events/ingest", json=self._payload)
+        assert resp.status_code == 401
+        assert resp.headers.get("www-authenticate") == "Bearer"
+
+    def test_viewer_ingest_forbidden(self, viewer_client):
+        resp = viewer_client.post("/api/events/ingest", json=self._payload)
+        assert resp.status_code == 403
+
+    def test_analyst_ingest_authorized(self, analyst_client):
+        resp = analyst_client.post("/api/events/ingest", json=self._payload)
+        assert resp.status_code == 201
+        assert resp.json()["status"] == "ingested"
+
+    def test_admin_ingest_authorized(self, admin_client):
+        resp = admin_client.post("/api/events/ingest", json=self._payload)
+        assert resp.status_code == 201
+        assert resp.json()["status"] == "ingested"

@@ -21,6 +21,8 @@ from app.models import AuditLog, User
 from app.schemas import (
     AIEventAnalysisResponse,
     AIIncidentAnalysisResponse,
+    AIQuickQueryRequest,
+    AIQuickQueryResponse,
     InvestigationPlaybookResponse,
 )
 from app.services.ai_analysis import AIAnalysisEngine
@@ -138,6 +140,38 @@ def get_investigation_playbook(
         role=current_user.role,
         action=f"AI_PLAYBOOK_ACCESS:{rule_code}",
         target=rule_code,
+    )
+    db.commit()
+
+    return result
+
+
+@router.post(
+    "/quick-query",
+    response_model=AIQuickQueryResponse,
+    summary="Answer a supported SOC question from stored database records",
+)
+def quick_query(
+    payload: AIQuickQueryRequest,
+    current_user: User = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Deterministic, database-backed Quick Copilot query endpoint.
+
+    Answers supported SOC questions about incidents, security events,
+    detection findings, and rule playbooks using stored records only.
+    Unsupported questions return supported=False with no fabricated output.
+    """
+    engine = AIAnalysisEngine(db)
+    result = engine.answer_quick_query(payload.query)
+
+    _log_analysis_action(
+        db,
+        operator=current_user.full_name or current_user.username,
+        role=current_user.role,
+        action=f"AI_QUICK_QUERY:{result['intent']}",
+        target=f"Query:{len(payload.query)}chars",
     )
     db.commit()
 

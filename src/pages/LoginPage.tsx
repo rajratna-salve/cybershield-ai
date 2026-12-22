@@ -15,8 +15,8 @@ import { useAuth } from '../context/AuthContext';
 export const LoginPage: React.FC = () => {
   const { login, authError, clearAuthError } = useAuth();
 
-  const [username, setUsername] = useState('rajratna');
-  const [password, setPassword] = useState('CyberShield2026!Secure');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -43,13 +43,6 @@ export const LoginPage: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handlePreFillDemo = () => {
-    setUsername('rajratna');
-    setPassword('CyberShield2026!Secure');
-    setLocalError(null);
-    clearAuthError();
   };
 
   const displayedError = localError || authError;
@@ -164,7 +157,7 @@ export const LoginPage: React.FC = () => {
                 id="login-username"
                 type="text"
                 className="input"
-                placeholder="e.g. rajratna or analyst@corp.local"
+                placeholder="Enter your username or email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
@@ -259,53 +252,6 @@ export const LoginPage: React.FC = () => {
             )}
           </button>
         </form>
-
-        {/* Demo Quick-Fill Assistant */}
-        <div
-          style={{
-            marginTop: '1.5rem',
-            padding: '0.85rem 1rem',
-            backgroundColor: 'var(--bg-secondary)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-color)',
-            fontSize: '0.75rem',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '0.35rem',
-            }}
-          >
-            <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-              Default SOC Lead Credentials:
-            </span>
-            <button
-              type="button"
-              onClick={handlePreFillDemo}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--color-primary)',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: '0.725rem',
-                padding: 0,
-                textDecoration: 'underline',
-              }}
-            >
-              Fill Credentials
-            </button>
-          </div>
-          <div style={{ color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            User: <code>rajratna</code> · Role: <strong>Project Owner</strong>
-          </div>
-          <div style={{ color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
-            Password: <code>CyberShield2026!Secure</code>
-          </div>
-        </div>
 
         {/* Security & Audit Notice */}
         <div

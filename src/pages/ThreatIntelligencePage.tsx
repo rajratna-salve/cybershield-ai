@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import {
   Globe2,
   Search,
@@ -8,11 +8,15 @@ import {
   AlertTriangle,
   Ban,
   Check,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  X,
 } from 'lucide-react';
 import { api, mapThreatIndicator } from '../api/client';
 import { MOCK_IOCS } from '../data/mockData';
 import { DemoNotice } from '../components/common/DemoNotice';
-import type { IntelligenceIOC } from '../types';
+import { createThreatIntelStore } from './threatIntelHelpers';
 
 export const ThreatIntelligencePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'all' | 'ip' | 'domain' | 'hash' | 'cve'>('all');
@@ -20,7 +24,18 @@ export const ThreatIntelligencePage: React.FC = () => {
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupResult, setLookupResult] = useState<string | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
-  const [iocs, setIocs] = useState<IntelligenceIOC[]>(MOCK_IOCS);
+
+  const [store] = useState(() =>
+    createThreatIntelStore({
+      apiPort: api,
+      mapIndicator: mapThreatIndicator,
+      initialIocs: MOCK_IOCS,
+    })
+  );
+  const { iocs, blockingIds, actionError, actionSuccess } = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot
+  );
 
   // Load curated indicators from backend on mount with fallback
   useEffect(() => {
@@ -29,7 +44,7 @@ export const ThreatIntelligencePage: React.FC = () => {
       .getThreatIndicators()
       .then((res) => {
         if (isMounted && res.items.length > 0) {
-          setIocs(res.items.map(mapThreatIndicator));
+          store.setIocs(res.items.map(mapThreatIndicator));
         }
       })
       .catch(() => {
@@ -38,7 +53,7 @@ export const ThreatIntelligencePage: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [store]);
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,14 +84,7 @@ export const ThreatIntelligencePage: React.FC = () => {
   };
 
   const handleBlockIOC = async (id: string) => {
-    setIocs((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: 'blocked' } : item))
-    );
-    try {
-      await api.updateThreatIndicatorStatus(id, { status: 'blocked' });
-    } catch {
-      // Retain optimistic state update
-    }
+    await store.blockIOC(id);
   };
 
   const filteredIocs = iocs.filter((ioc) => {
@@ -146,6 +154,74 @@ export const ThreatIntelligencePage: React.FC = () => {
 
       {/* Indicators Feed Card */}
       <div className="card">
+        {actionError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid #FECACA',
+              color: '#991B1B',
+              fontSize: '0.825rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <AlertCircle size={16} />
+              <span>{actionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => store.clearFeedback()}
+              className="btn btn-ghost btn-sm"
+              aria-label="Dismiss error notification"
+              style={{ padding: '0.2rem', color: '#991B1B' }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {actionSuccess && (
+          <div
+            role="status"
+            style={{
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: '#F0FDF4',
+              border: '1px solid #DCFCE7',
+              color: '#166534',
+              fontSize: '0.825rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <CheckCircle2 size={16} />
+              <span>{actionSuccess}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => store.clearFeedback()}
+              className="btn btn-ghost btn-sm"
+              aria-label="Dismiss confirmation notification"
+              style={{ padding: '0.2rem', color: '#166534' }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* Navigation Tabs */}
         <div className="tabs">
           {[
@@ -280,14 +356,31 @@ export const ThreatIntelligencePage: React.FC = () => {
                         <Check size={13} /> Blocked
                       </span>
                     ) : (
-                      <button
-                        onClick={() => handleBlockIOC(ioc.id)}
-                        className="btn btn-secondary btn-sm"
-                        style={{ color: 'var(--severity-critical)' }}
-                      >
-                        <Ban size={13} />
-                        Block
-                      </button>
+                      (() => {
+                        const isBlocking = blockingIds.includes(ioc.id);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => void handleBlockIOC(ioc.id)}
+                            disabled={isBlocking}
+                            aria-busy={isBlocking}
+                            className="btn btn-secondary btn-sm"
+                            style={{ color: 'var(--severity-critical)' }}
+                          >
+                            {isBlocking ? (
+                              <>
+                                <Loader2 size={13} className="spin" />
+                                Blocking...
+                              </>
+                            ) : (
+                              <>
+                                <Ban size={13} />
+                                Block
+                              </>
+                            )}
+                          </button>
+                        );
+                      })()
                     )}
                   </td>
                 </tr>

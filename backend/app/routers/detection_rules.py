@@ -22,15 +22,9 @@ from app.services.auth import (
 )
 from app.services.detection import compute_audit_hash
 from app.services.simulation import SigmaExporter, SimulationEngine
+from app.utils import get_client_ip
 
 router = APIRouter(prefix="/api/detection-rules", tags=["Detection Rules"])
-
-
-def _client_ip(request: Request) -> str:
-    """Extract client IP safely from request."""
-    if request.client and request.client.host:
-        return request.client.host
-    return "127.0.0.1"
 
 
 @router.get("", response_model=List[DetectionRuleResponse])
@@ -124,7 +118,7 @@ def create_rule(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"RULE_CREATED:{rule.code}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,
@@ -194,7 +188,7 @@ def update_rule(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"RULE_UPDATED:{rule.code}:{','.join(changes)}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,
@@ -238,7 +232,7 @@ def delete_rule(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"RULE_DELETED:{rule_code}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,
@@ -266,6 +260,18 @@ def delete_rule(
 def simulate_rule(
     rule_id: str,
     request: Request,
+    limit: Optional[int] = Query(
+        None,
+        ge=1,
+        le=10000,
+        description="Maximum number of most recent stored events to scan (1-10000)",
+    ),
+    days_back: Optional[int] = Query(
+        None,
+        ge=1,
+        le=3650,
+        description="Restrict event scan to the last N UTC days (1-3650)",
+    ),
     current_user: User = Depends(require_analyst_or_admin),
     db: Session = Depends(get_db),
 ):
@@ -274,6 +280,8 @@ def simulate_rule(
     stored security events. Returns match counts, matched event IDs,
     evaluated conditions, and known limitations.
 
+    - Optional `limit` bounds the newest N events scanned (up to MAX_EVENTS_SCAN).
+    - Optional `days_back` restricts the scan to events within the last N UTC days.
     - Signature-based rules are fully evaluated.
     - Velocity/threshold rules are partially evaluated with documented limitations.
     - Custom or unrecognized rules report unsupported conditions.
@@ -284,7 +292,7 @@ def simulate_rule(
         raise HTTPException(status_code=404, detail=f"Detection rule '{rule_id}' not found.")
 
     engine = SimulationEngine(db)
-    result = engine.simulate(rule)
+    result = engine.simulate(rule, limit=limit, days_back=days_back)
 
     # Record simulation request in audit log
     now = datetime.now(timezone.utc)
@@ -292,7 +300,7 @@ def simulate_rule(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"RULE_SIMULATION:{rule.code}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_target = f"Rule:{rule_id}"
 
     audit_entry = AuditLog(
@@ -351,7 +359,7 @@ def export_sigma(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"SIGMA_EXPORT:{rule.code}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_target = f"Rule:{rule_id}"
 
     audit_entry = AuditLog(

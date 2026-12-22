@@ -11,28 +11,47 @@ Usage (from the backend/ directory, with .venv active):
 The script is idempotent: it clears existing rows before re-inserting.
 """
 
-import hashlib
+import argparse
 import json
 import random
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 # Ensure UTF-8 output on Windows so emoji print without encoding errors
-import sys
-if sys.stdout.encoding != "utf-8":
+if hasattr(sys.stdout, "reconfigure") and getattr(sys.stdout, "encoding", None) != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
 
 
 # ---------------------------------------------------------------------------
 # Ensure the app package is importable even when run directly
 # ---------------------------------------------------------------------------
-sys.path.insert(0, ".")
+if "." not in sys.path:
+    sys.path.insert(0, ".")
+
+from sqlalchemy.orm import Session
 
 from app.database import engine, SessionLocal, Base
-from app.models import SecurityEvent, DetectionRule, Incident, IncidentNote, AuditLog, User, RevokedToken, ThreatIndicator
+from app.models import (
+    AlertNotification,
+    AuditLog,
+    DetectionRule,
+    GeneratedReport,
+    Incident,
+    IncidentNote,
+    IntegrationConnector,
+    RevokedToken,
+    SecurityEvent,
+    ThreatIndicator,
+    User,
+    UserPreference,
+)
 from app.services.auth import hash_password
+from app.services.detection import compute_audit_hash
 from app.routers.threat_intel import ensure_default_indicators
+
+DEMO_USERNAMES = ("rajratna", "analyst_marcus", "auditor_elena")
 
 
 # ---------------------------------------------------------------------------
@@ -44,12 +63,6 @@ def _uid() -> str:
 
 def _ts(hours_ago: float = 0) -> datetime:
     return datetime.now(timezone.utc) - timedelta(hours=hours_ago)
-
-
-def _hash(*parts: str) -> str:
-    """Produce a deterministic-looking SHA-256 hex digest for tamper evidence."""
-    raw = "|".join(parts).encode()
-    return hashlib.sha256(raw).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -140,22 +153,38 @@ AUDIT_ENTRIES = [
 # ---------------------------------------------------------------------------
 # Seed function
 # ---------------------------------------------------------------------------
-def seed():
+def seed(db: Optional[Session] = None, reset_all_users: bool = False):
     print("⚙️  CyberShield AI — Database Seed Script")
-    print(f"   Database: {engine.url}\n")
+    owns_session = db is None
+    if owns_session:
+        print(f"   Database: {engine.url}\n")
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
 
-    # Ensure tables exist
-    Base.metadata.create_all(bind=engine)
-
-    db = SessionLocal()
     try:
-        # ---- Clear existing data ----------------------------------------
-        print("🗑️  Clearing existing rows...")
-        db.query(RevokedToken).delete()
-        db.query(User).delete()
-        db.query(AuditLog).delete()
+        # ---- Clear existing synthetic/demo data (FK-safe child-first order) ----
+        print("🗑️  Clearing existing synthetic rows...")
+        db.query(AlertNotification).delete()
         db.query(IncidentNote).delete()
         db.query(Incident).delete()
+        db.query(GeneratedReport).delete()
+        db.query(IntegrationConnector).delete()
+        db.query(RevokedToken).delete()
+        if reset_all_users:
+            db.query(UserPreference).delete()
+            db.query(User).delete()
+        else:
+            # Preserve any non-demo user accounts created outside demo seeding
+            demo_user_ids = [
+                row[0]
+                for row in db.query(User.id).filter(User.username.in_(DEMO_USERNAMES)).all()
+            ]
+            if demo_user_ids:
+                db.query(UserPreference).filter(
+                    UserPreference.user_id.in_(demo_user_ids)
+                ).delete(synchronize_session=False)
+            db.query(User).filter(User.username.in_(DEMO_USERNAMES)).delete(synchronize_session=False)
+        db.query(AuditLog).delete()
         db.query(DetectionRule).delete()
         db.query(ThreatIndicator).delete()
         db.query(SecurityEvent).delete()
@@ -226,10 +255,10 @@ def seed():
         for code, rule_id, cat, mid, mname, sev, stat, threshold, triggers in RULES_RAW:
             db.add(DetectionRule(
                 id=_uid(),
-                code=f"{code}-{rule_id}",
+                code=code,
                 name=rule_id.replace("_", " ").title(),
                 category=cat,
-                mitre_id=code,
+                mitre_id=mid,
                 mitre_name=mname,
                 severity=sev,
                 status=stat,
@@ -294,16 +323,19 @@ def seed():
         # ---- Audit Logs -------------------------------------------------
         print("📋  Inserting audit log entries...")
         for i, (operator, role, action, target, ip, stat) in enumerate(AUDIT_ENTRIES):
+            audit_id = _uid()
             ts = _ts(i * 0.5)
             db.add(AuditLog(
-                id=_uid(),
+                id=audit_id,
                 operator=operator,
                 role=role,
                 action=action,
                 target=target,
                 ip_address=ip,
                 status=stat,
-                verification_hash=_hash(operator, action, target, str(ts)),
+                verification_hash=compute_audit_hash(
+                    audit_id, operator, action, target, ts.isoformat()
+                ),
                 timestamp=ts,
             ))
         db.commit()
@@ -320,8 +352,16 @@ def seed():
         print(f"\n❌  Seed failed: {exc}")
         raise
     finally:
-        db.close()
+        if owns_session:
+            db.close()
 
 
 if __name__ == "__main__":
-    seed()
+    parser = argparse.ArgumentParser(description="Seed CyberShield AI development database.")
+    parser.add_argument(
+        "--reset-users",
+        action="store_true",
+        help="Also delete non-demo user accounts during seed reset.",
+    )
+    args = parser.parse_args()
+    seed(reset_all_users=args.reset_users)

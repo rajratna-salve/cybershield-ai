@@ -14,19 +14,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
-import hashlib
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import AlertNotification, AuditLog, Incident
-
-
-def compute_audit_hash(
-    audit_id: str, operator: str, action: str, target: str, ts_iso: str
-) -> str:
-    """Compute a tamper-evident SHA-256 digest for an audit trail record."""
-    raw = f"{audit_id}|{operator}|{action}|{target}|{ts_iso}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+from app.utils import compute_audit_hash
 
 
 # Canonical display channel names

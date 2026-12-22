@@ -54,7 +54,6 @@ associated with the target asset (`event.destination_ip`) and rule code within t
 - If no matching open incident exists: A new incident record is created with status="new" and events_count=1.
 """
 
-import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -66,14 +65,7 @@ from sqlalchemy.orm import Session
 from app.models import AuditLog, DetectionRule, Incident, SecurityEvent, ThreatIndicator
 from app.schemas import DetectionMatchResponse
 from app.services.alerting import AlertDispatcher
-
-
-def compute_audit_hash(
-    audit_id: str, operator: str, action: str, target: str, ts_iso: str
-) -> str:
-    """Compute a tamper-evident SHA-256 digest for an audit trail record."""
-    raw = f"{audit_id}|{operator}|{action}|{target}|{ts_iso}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+from app.utils import compute_audit_hash
 
 
 class DetectionEngine:

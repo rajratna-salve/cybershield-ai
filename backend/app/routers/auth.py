@@ -36,15 +36,9 @@ from app.services.auth import (
 )
 
 from app.services.detection import compute_audit_hash
+from app.utils import get_client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
-
-
-def _client_ip(request: Request) -> str:
-    """Extract client IP address safely from request metadata."""
-    if request.client and request.client.host:
-        return request.client.host
-    return "127.0.0.1"
 
 
 @router.post(
@@ -115,7 +109,7 @@ def register_user(
     # Record registration in immutable audit trail
     audit_id = str(uuid.uuid4())
     action = f"USER_REGISTERED:{payload.username}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=payload.username,
@@ -166,7 +160,7 @@ def login(
     )
 
     now = datetime.now(timezone.utc)
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
 
     # Verify password safely
     is_valid = user is not None and verify_password(payload.password, user.hashed_password)
@@ -273,7 +267,7 @@ def logout(
             pass
 
     now = datetime.now(timezone.utc)
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
 
     # Record logout in audit trail
     audit_id = str(uuid.uuid4())

@@ -32,7 +32,7 @@ export const AuditLogsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
-
+  const requestSeqRef = useRef(0);
 
   const fetchAuditLogs = useCallback(
     async (pageToFetch: number, query: string) => {
@@ -41,20 +41,24 @@ export const AuditLogsPage: React.FC = () => {
       }
       const controller = new AbortController();
       abortControllerRef.current = controller;
+      const requestId = ++requestSeqRef.current;
 
       setIsLoading(true);
       setError(null);
 
       try {
+        const trimmed = query.trim();
         const response = await api.getAuditLogs(
           {
             page: pageToFetch,
             pageSize,
-            // Filter by operator or action keyword
-            action: query.trim() ? query.trim() : undefined,
+            // Search across action, operator, and target fields on the backend
+            search: trimmed ? trimmed : undefined,
           },
           controller.signal
         );
+
+        if (controller.signal.aborted || requestId !== requestSeqRef.current) return;
 
         setLogs(response.items.map(mapAuditLog));
         setTotalLogs(response.total);
@@ -62,7 +66,13 @@ export const AuditLogsPage: React.FC = () => {
         setCurrentPage(response.page);
         setIsLoading(false);
       } catch (err: unknown) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          controller.signal.aborted ||
+          requestId !== requestSeqRef.current
+        ) {
+          return;
+        }
         setIsLoading(false);
         const msg =
           err instanceof ApiClientError
@@ -81,6 +91,12 @@ export const AuditLogsPage: React.FC = () => {
     }, 250);
     return () => clearTimeout(timer);
   }, [searchTerm, fetchAuditLogs, canViewAuditLogs]);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
@@ -208,7 +224,8 @@ export const AuditLogsPage: React.FC = () => {
               <input
                 type="text"
                 className="input"
-                placeholder="Search action keyword..."
+                aria-label="Search audit logs by action, operator, or target"
+                placeholder="Search action, operator, or target..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />

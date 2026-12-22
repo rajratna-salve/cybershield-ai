@@ -62,6 +62,25 @@ export interface PaginatedEventsApiResponse {
   total_pages: number;
 }
 
+export interface EventTrendBucketApiResponse {
+  bucket_start: string;
+  bucket_end: string;
+  total_events: number;
+  flagged_events: number;
+  blocked_events: number;
+}
+
+export interface EventTrendApiResponse {
+  hours: number;
+  bucket_hours: number;
+  window_start: string;
+  window_end: string;
+  total_events: number;
+  flagged_events: number;
+  blocked_events: number;
+  buckets: EventTrendBucketApiResponse[];
+}
+
 export interface DetectionRuleApiResponse {
   id: string;
   code: string;
@@ -175,6 +194,8 @@ export interface AuditQueryParams {
   pageSize?: number;
   operator?: string;
   action?: string;
+  target?: string;
+  search?: string;
 }
 
 export interface EventIngestRequestPayload {
@@ -451,6 +472,29 @@ export interface InvestigationPlaybookResponse {
   disclaimer: string;
 }
 
+export interface AIQuickQueryPayload {
+  query: string;
+}
+
+export interface AIQuickQueryCitation {
+  entity_type: string;
+  entity_id: string;
+  label: string;
+  detail?: string | null;
+}
+
+export interface AIQuickQueryResponse {
+  analysis_type: string;
+  query: string;
+  intent: string;
+  supported: boolean;
+  answer: string;
+  citations: AIQuickQueryCitation[];
+  supported_topics: string[];
+  generated_at: string;
+  disclaimer: string;
+}
+
 // ---------------------------------------------------------------------------
 // Phase 09 Step 2: MITRE ATT&CK Enterprise Coverage Matrix
 // ---------------------------------------------------------------------------
@@ -624,7 +668,7 @@ export interface AlertNotificationApiResponse {
   title: string;
   severity: 'critical' | 'high' | 'medium' | 'low';
   channel: string;
-  status: 'dispatched' | 'acknowledged' | 'muted' | 'resolved';
+  status: 'dispatched' | 'pending' | 'acknowledged' | 'muted' | 'resolved';
   target_asset: string;
   summary: string;
   payload_json: string | null;
@@ -839,4 +883,70 @@ export interface ConnectorsSummaryApiResponse {
   error_count: number;
   total_events_ingested: number;
   total_events_per_sec: number;
+}
+
+// ---------------------------------------------------------------------------
+// Global Search & User Preferences (Phase 11, M2)
+// ---------------------------------------------------------------------------
+
+export interface GlobalSearchItemApiResponse {
+  entity_type: 'incident' | 'event' | 'alert' | 'rule' | string;
+  id: string;
+  title: string;
+  subtitle: string;
+  severity?: 'critical' | 'high' | 'medium' | 'low' | string | null;
+  status?: string | null;
+  target_page: 'incidents' | 'events' | 'alerts' | 'detection' | string;
+  timestamp?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface GlobalSearchApiResponse {
+  query: string;
+  total_results: number;
+  incidents: GlobalSearchItemApiResponse[];
+  events: GlobalSearchItemApiResponse[];
+  alerts: GlobalSearchItemApiResponse[];
+  detection_rules: GlobalSearchItemApiResponse[];
+  counts: Record<string, number>;
+}
+
+export type PreferredLandingPage =
+  | 'overview'
+  | 'events'
+  | 'detection'
+  | 'intelligence'
+  | 'incidents'
+  | 'alerts'
+  | 'reports';
+
+export type PreferredTimezone =
+  | 'UTC'
+  | 'America/New_York'
+  | 'America/Los_Angeles'
+  | 'Europe/London'
+  | 'Asia/Kolkata'
+  | 'Asia/Tokyo';
+
+export interface UserPreferencesApiResponse {
+  id: string;
+  user_id: string;
+  default_landing_page: PreferredLandingPage;
+  events_page_size: 10 | 25 | 50 | 100 | number;
+  timezone: PreferredTimezone | string;
+  default_report_format: 'json' | 'csv' | 'html';
+  alert_min_severity: 'critical' | 'high' | 'medium' | 'low';
+  compact_tables: boolean;
+  auto_refresh_events: boolean;
+  updated_at: string;
+}
+
+export interface UserPreferencesUpdatePayload {
+  default_landing_page?: PreferredLandingPage;
+  events_page_size?: 10 | 25 | 50 | 100;
+  timezone?: PreferredTimezone | string;
+  default_report_format?: 'json' | 'csv' | 'html';
+  alert_min_severity?: 'critical' | 'high' | 'medium' | 'low';
+  compact_tables?: boolean;
+  auto_refresh_events?: boolean;
 }

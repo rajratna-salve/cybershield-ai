@@ -41,7 +41,7 @@ ensure stable, reproducible identifiers across exports.
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 import yaml
@@ -97,7 +97,48 @@ class SimulationEngine:
     def __init__(self, db: Session):
         self.db = db
 
-    def simulate(self, rule: DetectionRule) -> dict:
+    def _fetch_candidate_events(
+        self,
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> List[SecurityEvent]:
+        """
+        Retrieve newest-first SecurityEvent rows bounded by optional UTC lookback window
+        and scan cap (never exceeding MAX_EVENTS_SCAN).
+        """
+        effective_limit = min(limit, MAX_EVENTS_SCAN) if limit is not None else MAX_EVENTS_SCAN
+        query = select(SecurityEvent)
+
+        if days_back is not None:
+            cutoff_utc = datetime.now(timezone.utc) - timedelta(days=days_back)
+            dialect_name = self.db.bind.dialect.name if self.db.bind is not None else "sqlite"
+            cutoff = cutoff_utc.replace(tzinfo=None) if dialect_name == "sqlite" else cutoff_utc
+            query = query.where(SecurityEvent.timestamp >= cutoff)
+
+        query = query.order_by(SecurityEvent.timestamp.desc()).limit(effective_limit)
+        return list(self.db.execute(query).scalars().all())
+
+    @staticmethod
+    def _format_scope_note(
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> str:
+        """Describe applied scan bounds transparently."""
+        parts: List[str] = []
+        if limit is not None:
+            parts.append(f"limit={min(limit, MAX_EVENTS_SCAN)}")
+        if days_back is not None:
+            parts.append(f"days_back={days_back}")
+        if not parts:
+            return f"up to {MAX_EVENTS_SCAN} most recent events"
+        return ", ".join(parts)
+
+    def simulate(
+        self,
+        rule: DetectionRule,
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> dict:
         """
         Run the simulation for the given detection rule.
         Returns a dictionary matching the SimulationResult schema.
@@ -106,24 +147,29 @@ class SimulationEngine:
 
         # Determine which conditions we can evaluate
         if rule_code in SIGNATURE_RULE_PATTERNS:
-            return self._simulate_signature_rule(rule, rule_code)
+            return self._simulate_signature_rule(
+                rule, rule_code, limit=limit, days_back=days_back
+            )
         elif rule_code in VELOCITY_RULE_CODES:
-            return self._simulate_velocity_rule(rule, rule_code)
+            return self._simulate_velocity_rule(
+                rule, rule_code, limit=limit, days_back=days_back
+            )
         else:
             return self._simulate_unsupported_rule(rule, rule_code)
 
     # ------------------------------------------------------------------
     # Signature-based rules (full support)
     # ------------------------------------------------------------------
-    def _simulate_signature_rule(self, rule: DetectionRule, code: str) -> dict:
+    def _simulate_signature_rule(
+        self,
+        rule: DetectionRule,
+        code: str,
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> dict:
         keywords = SIGNATURE_RULE_PATTERNS[code]
-
-        # Fetch events (limited scan)
-        events = self.db.execute(
-            select(SecurityEvent)
-            .order_by(SecurityEvent.timestamp.desc())
-            .limit(MAX_EVENTS_SCAN)
-        ).scalars().all()
+        events = self._fetch_candidate_events(limit=limit, days_back=days_back)
+        scope_note = self._format_scope_note(limit=limit, days_back=days_back)
 
         matched_events = []
         for ev in events:
@@ -147,13 +193,14 @@ class SimulationEngine:
             "match_count": len(matched_events),
             "matched_events": returned_events,
             "conditions_evaluated": [
-                f"event_type keyword match: {keywords}"
+                f"event_type keyword match: {keywords}",
+                f"scan scope: {scope_note}",
             ],
             "unsupported_conditions": [],
             "is_full_simulation": True,
             "evaluation_notes": (
                 f"Signature-based rule '{rule.code}' fully evaluated against "
-                f"{len(events)} stored events. "
+                f"{len(events)} stored events ({scope_note}). "
                 f"{len(matched_events)} event(s) matched keyword patterns {keywords}."
             ),
             "disclaimer": (
@@ -166,25 +213,35 @@ class SimulationEngine:
     # ------------------------------------------------------------------
     # Velocity / threshold-based rules (partial support)
     # ------------------------------------------------------------------
-    def _simulate_velocity_rule(self, rule: DetectionRule, code: str) -> dict:
+    def _simulate_velocity_rule(
+        self,
+        rule: DetectionRule,
+        code: str,
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> dict:
         if code == "CS-002":
-            return self._simulate_ssh_brute_force(rule)
+            return self._simulate_ssh_brute_force(
+                rule, limit=limit, days_back=days_back
+            )
         elif code == "CS-012":
-            return self._simulate_port_scan(rule)
+            return self._simulate_port_scan(
+                rule, limit=limit, days_back=days_back
+            )
         return self._simulate_unsupported_rule(rule, code)
 
-    def _simulate_ssh_brute_force(self, rule: DetectionRule) -> dict:
+    def _simulate_ssh_brute_force(
+        self,
+        rule: DetectionRule,
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> dict:
         """
         Partial simulation for CS-002: identifies SSH-related events
         but cannot replicate the full 10-minute rolling window velocity check.
         """
-        from sqlalchemy import or_
-
-        events = self.db.execute(
-            select(SecurityEvent)
-            .order_by(SecurityEvent.timestamp.desc())
-            .limit(MAX_EVENTS_SCAN)
-        ).scalars().all()
+        events = self._fetch_candidate_events(limit=limit, days_back=days_back)
+        scope_note = self._format_scope_note(limit=limit, days_back=days_back)
 
         matched_events = []
         for ev in events:
@@ -212,7 +269,8 @@ class SimulationEngine:
             "match_count": len(matched_events),
             "matched_events": returned_events,
             "conditions_evaluated": [
-                "port == 22 OR protocol == SSH OR event_type contains 'ssh' or 'brute'"
+                "port == 22 OR protocol == SSH OR event_type contains 'ssh' or 'brute'",
+                f"scan scope: {scope_note}",
             ],
             "unsupported_conditions": [
                 "Velocity threshold (>= 5 attempts within 10-minute rolling window) "
@@ -223,7 +281,7 @@ class SimulationEngine:
             "evaluation_notes": (
                 f"Partial simulation for velocity rule '{rule.code}'. "
                 f"Identified {len(matched_events)} SSH-related event(s) from "
-                f"{len(events)} scanned. The 10-minute rolling window velocity "
+                f"{len(events)} scanned ({scope_note}). The 10-minute rolling window velocity "
                 f"threshold (>= 5 attempts per source IP) was NOT evaluated. "
                 f"Matched events are SSH indicators, not confirmed brute-force sequences."
             ),
@@ -235,16 +293,18 @@ class SimulationEngine:
             ),
         }
 
-    def _simulate_port_scan(self, rule: DetectionRule) -> dict:
+    def _simulate_port_scan(
+        self,
+        rule: DetectionRule,
+        limit: Optional[int] = None,
+        days_back: Optional[int] = None,
+    ) -> dict:
         """
         Partial simulation for CS-012: identifies multi-port activity
         but cannot replicate the full sliding window aggregation.
         """
-        events = self.db.execute(
-            select(SecurityEvent)
-            .order_by(SecurityEvent.timestamp.desc())
-            .limit(MAX_EVENTS_SCAN)
-        ).scalars().all()
+        events = self._fetch_candidate_events(limit=limit, days_back=days_back)
+        scope_note = self._format_scope_note(limit=limit, days_back=days_back)
 
         # Group events by source IP and count distinct ports
         ip_ports: Dict[str, set] = {}
@@ -274,7 +334,8 @@ class SimulationEngine:
             "match_count": len(matched_events),
             "matched_events": returned_events,
             "conditions_evaluated": [
-                "source_ip targeting >= 5 distinct destination ports"
+                "source_ip targeting >= 5 distinct destination ports",
+                f"scan scope: {scope_note}",
             ],
             "unsupported_conditions": [
                 "10-minute sliding window temporal constraint not evaluated. "
@@ -285,7 +346,7 @@ class SimulationEngine:
             "evaluation_notes": (
                 f"Partial simulation for reconnaissance rule '{rule.code}'. "
                 f"Identified {len(matched_events)} event(s) from source IPs "
-                f"targeting >= 5 distinct ports across {len(events)} scanned events. "
+                f"targeting >= 5 distinct ports across {len(events)} scanned events ({scope_note}). "
                 f"The 10-minute window constraint was NOT applied."
             ),
             "disclaimer": (

@@ -38,15 +38,9 @@ from app.services.auth import (
     require_admin,
 )
 from app.services.detection import compute_audit_hash
+from app.utils import get_client_ip
 
 router = APIRouter(prefix="/api/users", tags=["User Administration"])
-
-
-def _client_ip(request: Request) -> str:
-    """Extract client IP address safely from request metadata."""
-    if request.client and request.client.host:
-        return request.client.host
-    return "127.0.0.1"
 
 
 @router.get("", response_model=List[UserResponse])
@@ -132,7 +126,7 @@ def create_user(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"USER_CREATED:{payload.username}:{target_role}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,
@@ -226,7 +220,7 @@ def update_user(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"USER_UPDATED:{target_user.username}:{','.join(changes)}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,
@@ -274,7 +268,7 @@ def reset_password(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"USER_PASSWORD_RESET:{target_user.username}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,
@@ -329,7 +323,7 @@ def delete_user(
     operator_role = current_user.role
     audit_id = str(uuid.uuid4())
     action = f"USER_DELETED:{username}"
-    ip = _client_ip(request)
+    ip = get_client_ip(request)
     audit_entry = AuditLog(
         id=audit_id,
         operator=operator_name,

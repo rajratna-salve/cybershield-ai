@@ -24,6 +24,10 @@
     display: none;
   }
 
+  .mobile-search-btn {
+    display: inline-flex !important;
+  }
+
   .header-status-pill {
     display: none;
   }
@@ -31,4 +35,9 @@
   .header-user-text {
     display: none;
   }
+}
+
+.compact-tables .table th,
+.compact-tables .table td {
+  padding: 0.45rem 0.75rem;
 }

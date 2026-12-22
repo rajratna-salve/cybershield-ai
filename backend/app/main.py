@@ -12,7 +12,23 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import engine, Base
-from app.routers import health, auth, events, detection_rules, incidents, audit_logs, users, threat_intel, ai_analysis, mitre, alerts, reports, connectors
+from app.routers import (
+    health,
+    auth,
+    events,
+    detection_rules,
+    incidents,
+    audit_logs,
+    users,
+    threat_intel,
+    ai_analysis,
+    mitre,
+    alerts,
+    reports,
+    connectors,
+    search,
+    settings as settings_router,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -68,6 +84,8 @@ app.include_router(mitre.router)
 app.include_router(alerts.router)
 app.include_router(reports.router)
 app.include_router(connectors.router)
+app.include_router(search.router)
+app.include_router(settings_router.router)
 
 
 

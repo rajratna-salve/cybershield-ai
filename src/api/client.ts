@@ -14,6 +14,7 @@ import type {
   LogoutApiResponse,
   SecurityEventApiResponse,
   PaginatedEventsApiResponse,
+  EventTrendApiResponse,
   DetectionRuleApiResponse,
   IncidentApiResponse,
   IncidentNoteApiResponse,
@@ -44,6 +45,8 @@ import type {
   AIIncidentAnalysisResponse,
   AIEventAnalysisResponse,
   InvestigationPlaybookResponse,
+  AIQuickQueryPayload,
+  AIQuickQueryResponse,
   MitreMatrixResponse,
   SimulationResult,
   SigmaExportResponse,
@@ -66,6 +69,9 @@ import type {
   ConnectorIngestPayload,
   ConnectorIngestApiResponse,
   ConnectorsSummaryApiResponse,
+  GlobalSearchApiResponse,
+  UserPreferencesApiResponse,
+  UserPreferencesUpdatePayload,
 } from '../types/api';
 
 
@@ -284,6 +290,20 @@ export function mapIncidentNote(item: IncidentNoteApiResponse): IncidentNote {
   };
 }
 
+export function normalizeIncidentStatus(rawStatus: string): Incident['status'] {
+  const normalized = rawStatus.trim().toLowerCase().replace(/-/g, '_');
+  if (
+    normalized === 'new' ||
+    normalized === 'investigating' ||
+    normalized === 'contained' ||
+    normalized === 'resolved' ||
+    normalized === 'false_positive'
+  ) {
+    return normalized;
+  }
+  return 'new';
+}
+
 export function mapIncident(item: IncidentApiResponse): Incident {
   let displayCreated = item.created_at;
   let displayUpdated = item.updated_at;
@@ -308,7 +328,7 @@ export function mapIncident(item: IncidentApiResponse): Incident {
     id: item.id,
     title: item.title,
     severity: item.severity,
-    status: item.status,
+    status: normalizeIncidentStatus(item.status),
     assignee: {
       name: assigneeName,
       avatar: initials || '?',
@@ -487,6 +507,14 @@ export const api = {
   },
 
   /**
+   * Get two-hour UTC aggregated event trend counts from SQLite.
+   */
+  async getEventTrend(hours = 24, signal?: AbortSignal): Promise<EventTrendApiResponse> {
+    const params = new URLSearchParams({ hours: String(hours) });
+    return request<EventTrendApiResponse>(`/api/events/trend?${params.toString()}`, { signal });
+  },
+
+  /**
    * Get single security event details.
    */
   async getEventById(id: string, signal?: AbortSignal): Promise<SecurityEventApiResponse> {
@@ -632,6 +660,8 @@ export const api = {
     if (params.pageSize !== undefined) searchParams.set('page_size', String(params.pageSize));
     if (params.operator && params.operator.trim()) searchParams.set('operator', params.operator.trim());
     if (params.action && params.action.trim()) searchParams.set('action', params.action.trim());
+    if (params.target && params.target.trim()) searchParams.set('target', params.target.trim());
+    if (params.search && params.search.trim()) searchParams.set('search', params.search.trim());
 
     const qs = searchParams.toString();
     const endpoint = `/api/audit-logs${qs ? `?${qs}` : ''}`;
@@ -834,6 +864,18 @@ export const api = {
       `/api/ai/investigation-playbook/${encodeURIComponent(ruleCode)}`,
       { signal }
     );
+  },
+
+  async quickAiQuery(
+    payload: AIQuickQueryPayload,
+    signal?: AbortSignal
+  ): Promise<AIQuickQueryResponse> {
+    return request<AIQuickQueryResponse>('/api/ai/quick-query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
   },
 
   /**
@@ -1121,6 +1163,38 @@ export const api = {
         signal,
       }
     );
+  },
+
+  // ---------------------------------------------------------------------------
+  // Global Search & User Preferences (Phase 11, M2)
+  // ---------------------------------------------------------------------------
+
+  async globalSearch(
+    query: string,
+    limit = 5,
+    signal?: AbortSignal
+  ): Promise<GlobalSearchApiResponse> {
+    const searchParams = new URLSearchParams({
+      q: query.trim(),
+      limit: String(limit),
+    });
+    return request<GlobalSearchApiResponse>(`/api/search?${searchParams.toString()}`, { signal });
+  },
+
+  async getUserPreferences(signal?: AbortSignal): Promise<UserPreferencesApiResponse> {
+    return request<UserPreferencesApiResponse>('/api/settings/preferences', { signal });
+  },
+
+  async updateUserPreferences(
+    payload: UserPreferencesUpdatePayload,
+    signal?: AbortSignal
+  ): Promise<UserPreferencesApiResponse> {
+    return request<UserPreferencesApiResponse>('/api/settings/preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
   },
 };
 

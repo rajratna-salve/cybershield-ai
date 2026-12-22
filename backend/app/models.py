@@ -195,6 +195,51 @@ class User(Base):
     )
     last_login_at = Column(DateTime(timezone=True), nullable=True)
 
+    preferences = relationship(
+        "UserPreference",
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+
+class UserPreference(Base):
+    """
+    Per-user workspace and UI preference settings persisted in SQLite.
+    Strictly isolated per authenticated user_id; stores no secrets or credentials.
+    """
+
+    __tablename__ = "user_preferences"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(
+        String(64),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    default_landing_page = Column(String(32), default="overview", nullable=False)
+    events_page_size = Column(Integer, default=25, nullable=False)
+    timezone = Column(String(64), default="UTC", nullable=False)
+    default_report_format = Column(String(16), default="json", nullable=False)
+    alert_min_severity = Column(String(16), default="low", nullable=False)
+    compact_tables = Column(Boolean, default=False, nullable=False)
+    auto_refresh_events = Column(Boolean, default=True, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    user = relationship("User", back_populates="preferences")
+
 
 class RevokedToken(Base):
     """

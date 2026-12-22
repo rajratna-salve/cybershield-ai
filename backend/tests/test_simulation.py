@@ -17,7 +17,7 @@ Verifies:
 
 import hashlib
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import yaml
 import pytest
@@ -331,6 +331,197 @@ class TestSimulationResults:
         assert rule.triggers_count == pre_rule_triggers
         assert db_session.query(SecurityEvent).count() == pre_event_count
         assert db_session.query(Incident).count() == pre_incident_count
+
+    def test_limit_caps_scanned_events_to_newest(self, analyst_client, db_session):
+        rule = _make_signature_rule(db_session, code="CS-001")
+        now = datetime.now(timezone.utc)
+
+        # Older matching event (5 hours ago) and 3 newer events (2 matching, 1 benign)
+        older_match = SecurityEvent(
+            id=f"ev-old-{uuid.uuid4()}",
+            timestamp=now - timedelta(hours=5),
+            source_ip="192.168.10.1",
+            destination_ip="10.0.0.1",
+            port=443,
+            protocol="TCP",
+            event_type="TOR Exit Node Contact",
+            severity="critical",
+            status="flagged",
+            created_at=now - timedelta(hours=5),
+        )
+        newest_match_1 = SecurityEvent(
+            id=f"ev-new1-{uuid.uuid4()}",
+            timestamp=now - timedelta(minutes=10),
+            source_ip="192.168.10.2",
+            destination_ip="10.0.0.1",
+            port=443,
+            protocol="TCP",
+            event_type="TOR Exit Node Contact",
+            severity="critical",
+            status="flagged",
+            created_at=now - timedelta(minutes=10),
+        )
+        newest_match_2 = SecurityEvent(
+            id=f"ev-new2-{uuid.uuid4()}",
+            timestamp=now - timedelta(minutes=5),
+            source_ip="192.168.10.3",
+            destination_ip="10.0.0.1",
+            port=443,
+            protocol="TCP",
+            event_type="TOR Exit Node Contact",
+            severity="critical",
+            status="flagged",
+            created_at=now - timedelta(minutes=5),
+        )
+        newest_benign = SecurityEvent(
+            id=f"ev-ben-{uuid.uuid4()}",
+            timestamp=now - timedelta(minutes=1),
+            source_ip="10.0.0.50",
+            destination_ip="10.0.0.2",
+            port=80,
+            protocol="HTTP",
+            event_type="Normal Web Access",
+            severity="low",
+            status="allowed",
+            created_at=now - timedelta(minutes=1),
+        )
+        db_session.add_all([older_match, newest_match_1, newest_match_2, newest_benign])
+        db_session.commit()
+
+        resp = analyst_client.post(f"/api/detection-rules/{rule.id}/simulate?limit=2")
+        assert resp.status_code == 200
+        data = resp.json()
+
+        # Newest 2 events are newest_benign (-1m) and newest_match_2 (-5m)
+        assert data["events_scanned"] == 2
+        assert data["match_count"] == 1
+        assert [e["event_id"] for e in data["matched_events"]] == [newest_match_2.id]
+        assert "limit=2" in data["evaluation_notes"]
+
+    def test_days_back_excludes_older_events(self, analyst_client, db_session):
+        rule = _make_signature_rule(db_session, code="CS-001")
+        now = datetime.now(timezone.utc)
+
+        recent_match = SecurityEvent(
+            id=f"ev-recent-{uuid.uuid4()}",
+            timestamp=now - timedelta(days=2),
+            source_ip="192.168.20.1",
+            destination_ip="10.0.0.1",
+            port=443,
+            protocol="TCP",
+            event_type="TOR Exit Node Contact",
+            severity="critical",
+            status="flagged",
+            created_at=now - timedelta(days=2),
+        )
+        old_match = SecurityEvent(
+            id=f"ev-stale-{uuid.uuid4()}",
+            timestamp=now - timedelta(days=15),
+            source_ip="192.168.20.2",
+            destination_ip="10.0.0.1",
+            port=443,
+            protocol="TCP",
+            event_type="TOR Exit Node Contact",
+            severity="critical",
+            status="flagged",
+            created_at=now - timedelta(days=15),
+        )
+        db_session.add_all([recent_match, old_match])
+        db_session.commit()
+
+        resp = analyst_client.post(
+            f"/api/detection-rules/{rule.id}/simulate?days_back=7"
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert data["events_scanned"] == 1
+        assert data["match_count"] == 1
+        assert [e["event_id"] for e in data["matched_events"]] == [recent_match.id]
+        assert "days_back=7" in data["evaluation_notes"]
+
+    def test_combined_limit_and_days_back_on_velocity_rule_is_read_only(
+        self, analyst_client, db_session
+    ):
+        rule = _make_velocity_rule(db_session, code="CS-002")
+        now = datetime.now(timezone.utc)
+
+        ev_old = SecurityEvent(
+            id=f"ev-vel-old-{uuid.uuid4()}",
+            timestamp=now - timedelta(days=40),
+            source_ip="198.51.100.1",
+            destination_ip="10.0.0.1",
+            port=22,
+            protocol="SSH",
+            event_type="SSH Brute-Force Attempt",
+            severity="high",
+            status="flagged",
+            created_at=now - timedelta(days=40),
+        )
+        ev_in1 = SecurityEvent(
+            id=f"ev-vel-1-{uuid.uuid4()}",
+            timestamp=now - timedelta(days=2),
+            source_ip="198.51.100.2",
+            destination_ip="10.0.0.1",
+            port=22,
+            protocol="SSH",
+            event_type="SSH Brute-Force Attempt",
+            severity="high",
+            status="flagged",
+            created_at=now - timedelta(days=2),
+        )
+        ev_in2 = SecurityEvent(
+            id=f"ev-vel-2-{uuid.uuid4()}",
+            timestamp=now - timedelta(days=1),
+            source_ip="198.51.100.3",
+            destination_ip="10.0.0.1",
+            port=22,
+            protocol="SSH",
+            event_type="SSH Brute-Force Attempt",
+            severity="high",
+            status="flagged",
+            created_at=now - timedelta(days=1),
+        )
+        db_session.add_all([ev_old, ev_in1, ev_in2])
+        db_session.commit()
+
+        pre_incidents = db_session.query(Incident).count()
+        pre_events = db_session.query(SecurityEvent).count()
+
+        resp = analyst_client.post(
+            f"/api/detection-rules/{rule.id}/simulate?limit=1&days_back=30"
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+
+        # Both limit=1 and days_back=30 apply, leaving only ev_in2 (-1 day)
+        assert data["events_scanned"] == 1
+        assert data["match_count"] == 1
+        assert [e["event_id"] for e in data["matched_events"]] == [ev_in2.id]
+        assert db_session.query(Incident).count() == pre_incidents
+        assert db_session.query(SecurityEvent).count() == pre_events
+
+    @pytest.mark.parametrize(
+        "query_string",
+        [
+            "limit=0",
+            "limit=-5",
+            "limit=10001",
+            "limit=abc",
+            "days_back=0",
+            "days_back=-1",
+            "days_back=3651",
+            "days_back=xyz",
+        ],
+    )
+    def test_invalid_simulation_query_params_rejected(
+        self, analyst_client, db_session, query_string
+    ):
+        rule = _make_signature_rule(db_session, code="CS-001")
+        resp = analyst_client.post(
+            f"/api/detection-rules/{rule.id}/simulate?{query_string}"
+        )
+        assert resp.status_code == 422
 
 
 # ===========================================================================

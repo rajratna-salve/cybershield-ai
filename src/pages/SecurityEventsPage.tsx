@@ -20,18 +20,41 @@ import { ErrorMessage } from '../components/common/ErrorMessage';
 import { EmptyState } from '../components/common/EmptyState';
 import type { SecurityEvent } from '../types';
 
-export const SecurityEventsPage: React.FC = () => {
+interface SecurityEventsPageProps {
+  initialSearchTerm?: string;
+  defaultPageSize?: number;
+  defaultAutoRefresh?: boolean;
+  onClearNavParams?: () => void;
+}
+
+export const SecurityEventsPage: React.FC<SecurityEventsPageProps> = ({
+  initialSearchTerm,
+  defaultPageSize = 25,
+  defaultAutoRefresh = true,
+  onClearNavParams,
+}) => {
   const [events, setEvents] = useState<SecurityEvent[]>([]);
   const [totalEvents, setTotalEvents] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 25;
+  const pageSize = defaultPageSize;
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(initialSearchTerm || '');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [isStreaming, setIsStreaming] = useState(true);
+  const [isStreaming, setIsStreaming] = useState(defaultAutoRefresh);
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
+
+  useEffect(() => {
+    if (initialSearchTerm !== undefined) {
+      setSearchTerm(initialSearchTerm);
+      onClearNavParams?.();
+    }
+  }, [initialSearchTerm, onClearNavParams]);
+
+  useEffect(() => {
+    setIsStreaming(defaultAutoRefresh);
+  }, [defaultAutoRefresh]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);

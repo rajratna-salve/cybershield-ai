@@ -39,11 +39,19 @@ import { Modal } from '../components/common/Modal';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ErrorMessage } from '../components/common/ErrorMessage';
 import {
-  EVENT_TREND_DATA,
-  MOCK_SYSTEM_HEALTH,
-} from '../data/mockData';
+  SLA_LIMITATION_NOTICE,
+  deriveCoreGatewayHealth,
+  deriveOverviewIncidentMetrics,
+  formatIncidentStatusLabel,
+  getIncidentStatusBadgeStyle,
+  mapEventTrendToChartData,
+} from './overviewHelpers';
 import type { PageId, SecurityEvent, DetectionRule, Incident } from '../types';
-import type { HealthApiResponse } from '../types/api';
+import type {
+  HealthApiResponse,
+  AIQuickQueryResponse,
+  EventTrendApiResponse,
+} from '../types/api';
 
 interface OverviewPageProps {
   onNavigate: (page: PageId, options?: { statusFilter?: string; incidentId?: string }) => void;
@@ -52,16 +60,27 @@ interface OverviewPageProps {
 export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
   const [quickPrompt, setQuickPrompt] = useState('');
-  const [aiResponse, setAiResponse] = useState<string | null>(null);
+  const [aiResult, setAiResult] = useState<AIQuickQueryResponse | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
+  const aiAbortControllerRef = useRef<AbortController | null>(null);
+  const isAiInFlightRef = useRef(false);
 
   // Backend live data states
   const [healthData, setHealthData] = useState<HealthApiResponse | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
   const [totalEventCount, setTotalEventCount] = useState<number>(0);
   const [recentEvents, setRecentEvents] = useState<SecurityEvent[]>([]);
   const [detectionRules, setDetectionRules] = useState<DetectionRule[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [incidentStats, setIncidentStats] = useState<Record<string, number>>({});
+  const [incidentStats, setIncidentStats] = useState<Record<string, number> | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+
+  // Live SQLite-backed Event Trend state
+  const [trendHours, setTrendHours] = useState<number>(24);
+  const [eventTrend, setEventTrend] = useState<EventTrendApiResponse | null>(null);
+  const [isTrendLoading, setIsTrendLoading] = useState<boolean>(true);
+  const [trendError, setTrendError] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -69,9 +88,56 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
   const [error, setError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const trendAbortControllerRef = useRef<AbortController | null>(null);
+  const dashboardReqSeqRef = useRef(0);
+  const trendReqSeqRef = useRef(0);
+  const trendHoursRef = useRef(trendHours);
   const isFetchingRef = useRef(false);
   const isTabVisibleRef = useRef(true);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    trendHoursRef.current = trendHours;
+  }, [trendHours]);
+
+  const fetchEventTrendOnly = useCallback(async (hoursToFetch: number, background = false) => {
+    if (trendAbortControllerRef.current) {
+      trendAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    trendAbortControllerRef.current = controller;
+    trendReqSeqRef.current += 1;
+    const reqSeq = trendReqSeqRef.current;
+
+    if (!background) {
+      setIsTrendLoading(true);
+    }
+    setTrendError(null);
+
+    try {
+      const trendRes = await api.getEventTrend(hoursToFetch, controller.signal);
+      if (reqSeq !== trendReqSeqRef.current || controller.signal.aborted) {
+        return;
+      }
+      setEventTrend(trendRes);
+      setTrendError(null);
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (reqSeq !== trendReqSeqRef.current || controller.signal.aborted) {
+        return;
+      }
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to retrieve event trend metrics from SQLite.';
+      setEventTrend(null);
+      setTrendError(msg);
+    } finally {
+      if (reqSeq === trendReqSeqRef.current && !controller.signal.aborted) {
+        setIsTrendLoading(false);
+      }
+    }
+  }, []);
 
   const fetchDashboardData = useCallback(async (isBackground = false) => {
     if (isFetchingRef.current) return;
@@ -80,6 +146,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
     if (!isBackground) {
       setIsLoading(true);
       setError(null);
+      setIsTrendLoading(true);
     } else {
       setIsRefreshing(true);
     }
@@ -87,32 +154,99 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    if (trendAbortControllerRef.current) {
+      trendAbortControllerRef.current.abort();
+    }
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    dashboardReqSeqRef.current += 1;
+    const reqSeq = dashboardReqSeqRef.current;
+    trendReqSeqRef.current += 1;
+    const trendSeq = trendReqSeqRef.current;
+    const requestedTrendHours = trendHoursRef.current;
 
     try {
-      const [healthRes, eventsRes, rulesRes, incidentsRes, statsRes] = await Promise.all([
-        api.getHealth(controller.signal).catch(() => null),
+      const [eventsRes, rulesRes, incidentsRes] = await Promise.all([
         api.getEvents({ page: 1, pageSize: 5 }, controller.signal),
         api.getDetectionRules({}, controller.signal),
         api.getIncidents({}, controller.signal),
-        api.getIncidentStats(controller.signal).catch(() => ({})),
       ]);
 
-      if (healthRes) setHealthData(healthRes);
+      if (reqSeq !== dashboardReqSeqRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      const [healthOutcome, statsOutcome, trendOutcome] = await Promise.allSettled([
+        api.getHealth(controller.signal),
+        api.getIncidentStats(controller.signal),
+        api.getEventTrend(requestedTrendHours, controller.signal),
+      ]);
+
+      if (reqSeq !== dashboardReqSeqRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      if (healthOutcome.status === 'fulfilled') {
+        setHealthData(healthOutcome.value);
+        setHealthError(null);
+      } else {
+        setHealthData(null);
+        setHealthError(
+          healthOutcome.reason instanceof Error
+            ? healthOutcome.reason.message
+            : 'Core health endpoint unreachable.'
+        );
+      }
+
+      if (statsOutcome.status === 'fulfilled') {
+        setIncidentStats(statsOutcome.value);
+        setStatsError(null);
+      } else {
+        setIncidentStats(null);
+        setStatsError(
+          statsOutcome.reason instanceof Error
+            ? statsOutcome.reason.message
+            : 'Incident statistics unavailable.'
+        );
+      }
+
+      if (trendSeq === trendReqSeqRef.current) {
+        if (trendOutcome.status === 'fulfilled') {
+          setEventTrend(trendOutcome.value);
+          setTrendError(null);
+        } else {
+          setEventTrend(null);
+          setTrendError(
+            trendOutcome.reason instanceof Error
+              ? trendOutcome.reason.message
+              : 'Event trend telemetry unavailable.'
+          );
+        }
+        setIsTrendLoading(false);
+      }
+
       setTotalEventCount(eventsRes.total);
       setRecentEvents(eventsRes.items.map(mapSecurityEvent));
       setDetectionRules(rulesRes.map(mapDetectionRule));
       setIncidents(incidentsRes.map(mapIncident));
-      setIncidentStats(statsRes);
       setLastUpdated(new Date().toLocaleTimeString());
       setError(null);
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (reqSeq !== dashboardReqSeqRef.current || controller.signal.aborted) {
+        return;
+      }
       const msg =
         err instanceof ApiClientError
           ? err.message
           : 'Could not connect to FastAPI overview endpoints.';
+      setHealthData(null);
+      setHealthError(msg);
+      setIncidentStats(null);
+      setStatsError(msg);
+      setEventTrend(null);
+      setTrendError(msg);
+      setIsTrendLoading(false);
       setError(msg);
     } finally {
       isFetchingRef.current = false;
@@ -174,35 +308,65 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
+      if (trendAbortControllerRef.current) {
+        trendAbortControllerRef.current.abort();
+      }
       if (pollTimerRef.current) {
         clearTimeout(pollTimerRef.current);
+      }
+      if (aiAbortControllerRef.current) {
+        aiAbortControllerRef.current.abort();
       }
     };
   }, []);
 
+  const submitQuickAiQuery = async (rawPrompt: string) => {
+    const cleanPrompt = rawPrompt.trim();
+    if (!cleanPrompt || isAiInFlightRef.current) return;
+
+    isAiInFlightRef.current = true;
+    setIsAiLoading(true);
+    setAiError(null);
+    setAiResult(null);
+
+    if (aiAbortControllerRef.current) {
+      aiAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    aiAbortControllerRef.current = controller;
+
+    try {
+      const response = await api.quickAiQuery({ query: cleanPrompt }, controller.signal);
+      setAiResult(response);
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to reach the backend Rule-Based Security Analysis Engine.';
+      setAiError(msg);
+    } finally {
+      isAiInFlightRef.current = false;
+      setIsAiLoading(false);
+    }
+  };
 
   const handleQuickAiAsk = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickPrompt.trim()) return;
-    setIsAiLoading(true);
-    setAiResponse(null);
-
-    setTimeout(() => {
-      setAiResponse(
-        `[CyberShield Copilot — Synthesis]: Based on active telemetry for "${quickPrompt}", correlation indicates 14 distributed Tor exit nodes targeting SSH Bastion (10.0.4.12) matching MITRE T1110.001. Recommended immediate response: Enforce automatic firewall drop rule SEC-BRUTE-01 and verify host isolation status.`
-      );
-      setIsAiLoading(false);
-    }, 600);
+    void submitQuickAiQuery(quickPrompt);
   };
 
   // Derive honest metrics from live backend data
   const activeRulesCount = detectionRules.filter((r) => r.status === 'active').length;
-  const openIncidentsCount =
-    (incidentStats['new'] || 0) +
-    (incidentStats['investigating'] || 0) +
-    (incidentStats['contained'] || 0);
-  const resolvedIncidentsCount =
-    (incidentStats['resolved'] || 0) + (incidentStats['false-positive'] || 0);
+  const incidentMetrics = deriveOverviewIncidentMetrics(incidentStats, statsError);
+  const mappedTrend = mapEventTrendToChartData(eventTrend);
+  const gatewayHealth = deriveCoreGatewayHealth(healthData, healthError);
+
+  const handleTrendHoursChange = (nextHours: number) => {
+    setTrendHours(nextHours);
+    trendHoursRef.current = nextHours;
+    void fetchEventTrendOnly(nextHours, false);
+  };
 
   // Compute live severity distribution from detection rules in SQLite
   const severityDistribution = [
@@ -230,11 +394,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      {/* Explicit Synthetic Demo & Backend Provenance Banner */}
+      {/* Explicit Backend Provenance & Measurement Limitations Banner */}
       <DemoNotice
         isLiveApi={!error && !isLoading}
         endpointInfo={`FastAPI + SQLite Active · ${totalEventCount} Events · ${detectionRules.length} Rules`}
-        customMessage="Overview telemetry fed by live FastAPI backend endpoints and persistent SQLite database records."
+        customMessage="Live event counts, 24-hour UTC event trends, detection rules, incidents, and health checks are queried from FastAPI + SQLite. Latency and uptime SLA metrics are not instrumented."
       />
 
       {/* Loading State */}
@@ -340,21 +504,33 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
             />
             <MetricCard
               title="Open Incidents"
-              value={openIncidentsCount.toString()}
+              value={incidentMetrics.openDisplay}
               subtitle="Filter active triage queue →"
               icon={AlertTriangle}
               badgeText="SOC Queue"
-              trend={{ value: `${openIncidentsCount} pending`, isPositive: false, direction: 'up' }}
+              trend={{
+                value: incidentMetrics.available
+                  ? `${incidentMetrics.openCount} active`
+                  : 'Stats unavailable',
+                isPositive: false,
+                direction: 'up',
+              }}
               accentColor="var(--severity-critical)"
               onClick={() => onNavigate('incidents', { statusFilter: 'investigating' })}
             />
             <MetricCard
               title="Resolved Incidents"
-              value={resolvedIncidentsCount.toString()}
+              value={incidentMetrics.resolvedDisplay}
               subtitle="View closed cases →"
               icon={CheckCircle}
               badgeText="Database"
-              trend={{ value: '100% audited', isPositive: true, direction: 'up' }}
+              trend={{
+                value: incidentMetrics.available
+                  ? `${incidentMetrics.resolvedOnlyCount} resolved · ${incidentMetrics.falsePositiveCount} false positive`
+                  : 'Stats unavailable',
+                isPositive: incidentMetrics.available,
+                direction: 'up',
+              }}
               accentColor="var(--severity-low)"
               onClick={() => onNavigate('incidents', { statusFilter: 'resolved' })}
             />
@@ -400,6 +576,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
             </div>
 
             {/* Pipeline Stage Cards */}
+            {!incidentMetrics.available ? (
+              <div
+                role="alert"
+                style={{
+                  padding: '1rem',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#991B1B',
+                  fontSize: '0.825rem',
+                }}
+              >
+                <strong>Incident statistics unavailable:</strong>{' '}
+                {statsError || 'Could not load incident counts from GET /api/incidents/stats/summary.'}
+              </div>
+            ) : (
             <div
               style={{
                 display: 'grid',
@@ -411,7 +603,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 {
                   id: 'new',
                   label: 'New Queue',
-                  count: incidentStats['new'] || 0,
+                  count: incidentMetrics.newCount ?? 0,
                   color: '#DC2626',
                   bgColor: '#FEF2F2',
                   borderColor: '#FECACA',
@@ -420,7 +612,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 {
                   id: 'investigating',
                   label: 'Investigating',
-                  count: incidentStats['investigating'] || 0,
+                  count: incidentMetrics.investigatingCount ?? 0,
                   color: '#2563EB',
                   bgColor: '#EFF6FF',
                   borderColor: '#BFDBFE',
@@ -429,7 +621,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 {
                   id: 'contained',
                   label: 'Contained',
-                  count: incidentStats['contained'] || 0,
+                  count: incidentMetrics.containedCount ?? 0,
                   color: '#7C3AED',
                   bgColor: '#F5F3FF',
                   borderColor: '#DDD6FE',
@@ -438,7 +630,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 {
                   id: 'resolved',
                   label: 'Resolved',
-                  count: incidentStats['resolved'] || 0,
+                  count: incidentMetrics.resolvedOnlyCount ?? 0,
                   color: '#16A34A',
                   bgColor: '#F0FDF4',
                   borderColor: '#BBF7D0',
@@ -447,10 +639,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 {
                   id: 'false_positive',
                   label: 'False Positive',
-                  count: (incidentStats['false_positive'] || incidentStats['false-positive'] || 0),
-                  color: '#64748B',
-                  bgColor: '#F8FAFC',
-                  borderColor: '#E2E8F0',
+                  count: incidentMetrics.falsePositiveCount ?? 0,
+                  color: '#475569',
+                  bgColor: '#F1F5F9',
+                  borderColor: '#CBD5E1',
                   desc: 'Audited & dismissed',
                 },
               ].map((stage) => {
@@ -519,20 +711,21 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Row 2: Charts (Event Ingestion Trend & Severity Distribution) */}
           <div className="grid-3" style={{ gridTemplateColumns: '2fr 1fr' }}>
-            {/* Trend AreaChart */}
+            {/* Trend AreaChart (Real SQLite Aggregation via GET /api/events/trend) */}
             <div className="card">
-              <div className="card-header">
+              <div className="card-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <div className="card-title">
                     <Activity size={18} color="var(--color-primary)" />
-                    <span>Security Event Ingestion & Anomaly Spikes</span>
+                    <span>Security Event Ingestion Trend (UTC)</span>
                   </div>
                   <div className="card-subtitle">
-                    24-Hour simulated rolling telemetry volume vs anomalous spikes
+                    Last {trendHours} hours in 2-hour UTC buckets from <code>GET /api/events/trend</code>
                   </div>
                 </div>
                 <div
@@ -541,8 +734,23 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     alignItems: 'center',
                     gap: '0.75rem',
                     fontSize: '0.75rem',
+                    flexWrap: 'wrap',
                   }}
                 >
+                  <select
+                    aria-label="Event trend time window"
+                    className="select"
+                    value={trendHours}
+                    onChange={(e) => handleTrendHoursChange(Number(e.target.value))}
+                    style={{ width: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
+                  >
+                    <option value={6}>Last 6 hours</option>
+                    <option value={12}>Last 12 hours</option>
+                    <option value={24}>Last 24 hours</option>
+                    <option value={48}>Last 48 hours</option>
+                    <option value={72}>Last 72 hours</option>
+                    <option value={168}>Last 7 days</option>
+                  </select>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                     <span
                       style={{
@@ -560,62 +768,145 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         width: '8px',
                         height: '8px',
                         borderRadius: '50%',
+                        backgroundColor: '#D97706',
+                      }}
+                    />
+                    Flagged
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
                         backgroundColor: 'var(--severity-critical)',
                       }}
                     />
-                    Anomalies
+                    Blocked
                   </span>
                 </div>
               </div>
 
               <div style={{ height: '260px', width: '100%', marginTop: '0.5rem' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={EVENT_TREND_DATA}
-                    margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                {isTrendLoading && !eventTrend ? (
+                  <LoadingSpinner minHeight="240px" message="Aggregating security events from SQLite..." />
+                ) : trendError ? (
+                  <div
+                    role="alert"
+                    style={{
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.75rem',
+                      padding: '1.25rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: '#FEF2F2',
+                      border: '1px solid #FECACA',
+                      color: '#991B1B',
+                      textAlign: 'center',
+                      fontSize: '0.825rem',
+                    }}
                   >
-                    <defs>
-                      <linearGradient id="colorEvents" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#2563EB" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#2563EB" stopOpacity={0.0} />
-                      </linearGradient>
-                      <linearGradient id="colorAnomalies" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#DC2626" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="#DC2626" stopOpacity={0.0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                    <XAxis dataKey="time" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid #E2E8F0',
-                        borderRadius: '8px',
-                        boxShadow: 'var(--shadow-md)',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="totalEvents"
-                      stroke="#2563EB"
-                      strokeWidth={2}
-                      fillOpacity={1}
-                      fill="url(#colorEvents)"
-                      name="Events Ingested"
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="anomalies"
-                      stroke="#DC2626"
-                      strokeWidth={2}
-                      fillOpacity={1}
-                      fill="url(#colorAnomalies)"
-                      name="Anomalies Flagged"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                    <div>
+                      <strong>Event trend telemetry unavailable:</strong> {trendError}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => void fetchEventTrendOnly(trendHours, false)}
+                    >
+                      Retry Trend Query
+                    </button>
+                  </div>
+                ) : !mappedTrend.hasEvents ? (
+                  <div
+                    style={{
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      padding: '1.5rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px dashed var(--border-color)',
+                      color: 'var(--text-secondary)',
+                      textAlign: 'center',
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    <strong style={{ color: 'var(--text-main)' }}>
+                      No security events recorded in the last {mappedTrend.hours} hours
+                    </strong>
+                    <span>
+                      Queried {mappedTrend.chartData.length} two-hour UTC buckets from SQLite (`0` matching events).
+                    </span>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={mappedTrend.chartData}
+                      margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="colorEvents" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#2563EB" stopOpacity={0.25} />
+                          <stop offset="95%" stopColor="#2563EB" stopOpacity={0.0} />
+                        </linearGradient>
+                        <linearGradient id="colorFlagged" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#D97706" stopOpacity={0.22} />
+                          <stop offset="95%" stopColor="#D97706" stopOpacity={0.0} />
+                        </linearGradient>
+                        <linearGradient id="colorBlocked" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#DC2626" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#DC2626" stopOpacity={0.0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                      <XAxis dataKey="time" stroke="#94A3B8" fontSize={11} tickLine={false} />
+                      <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid #E2E8F0',
+                          borderRadius: '8px',
+                          boxShadow: 'var(--shadow-md)',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="totalEvents"
+                        stroke="#2563EB"
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#colorEvents)"
+                        name="Total Events"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="flaggedEvents"
+                        stroke="#D97706"
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#colorFlagged)"
+                        name="Flagged Events"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="blockedEvents"
+                        stroke="#DC2626"
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#colorBlocked)"
+                        name="Blocked Events"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
 
@@ -628,7 +919,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     <span>Rule Severity Breakdown</span>
                   </div>
                   <div className="card-subtitle">
-                    Distribution of active rules in SQLite database
+                    Distribution across all {detectionRules.length} detection rules in SQLite ({activeRulesCount} active)
                   </div>
                 </div>
               </div>
@@ -937,33 +1228,24 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         </span>
                         <Badge variant={inc.severity}>{inc.severity}</Badge>
                       </div>
-                      <span
-                        style={{
-                          fontSize: '0.725rem',
-                          fontWeight: 600,
-                          padding: '0.15rem 0.45rem',
-                          borderRadius: 'var(--radius-sm)',
-                          backgroundColor:
-                            inc.status === 'investigating'
-                              ? '#EFF6FF'
-                              : inc.status === 'contained'
-                              ? '#F5F3FF'
-                              : inc.status === 'resolved'
-                              ? '#F0FDF4'
-                              : '#FEF3C7',
-                          color:
-                            inc.status === 'investigating'
-                              ? 'var(--color-primary)'
-                              : inc.status === 'contained'
-                              ? '#7C3AED'
-                              : inc.status === 'resolved'
-                              ? '#16A34A'
-                              : 'var(--severity-medium)',
-                          border: '1px solid rgba(0,0,0,0.06)',
-                        }}
-                      >
-                        {inc.status.toUpperCase()}
-                      </span>
+                      {(() => {
+                        const badgeStyle = getIncidentStatusBadgeStyle(inc.status);
+                        return (
+                          <span
+                            style={{
+                              fontSize: '0.725rem',
+                              fontWeight: 600,
+                              padding: '0.15rem 0.45rem',
+                              borderRadius: 'var(--radius-sm)',
+                              backgroundColor: badgeStyle.backgroundColor,
+                              color: badgeStyle.color,
+                              border: '1px solid rgba(0,0,0,0.06)',
+                            }}
+                          >
+                            {formatIncidentStatusLabel(inc.status)}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <div
@@ -1010,7 +1292,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
 
           {/* Row 5: System Health & AI Copilot Preview */}
           <div className="grid-2">
-            {/* System Health Panel */}
+            {/* System Health Panel (Live Backend Health & Honest Component Counts) */}
             <div className="card">
               <div className="card-header">
                 <div>
@@ -1019,63 +1301,35 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     <span>SIEM Platform Infrastructure Health</span>
                   </div>
                   <div className="card-subtitle">
-                    FastAPI backend heartbeat and database connectivity
+                    Live FastAPI gateway health, SQLite component counts, and instrumentation boundaries
                   </div>
                 </div>
-                <Badge variant={healthData?.status === 'ok' ? 'low' : 'high'} showDot>
-                  {healthData?.status === 'ok' ? 'FastAPI Operational' : 'Offline / Degraded'}
+                <Badge
+                  variant={
+                    !gatewayHealth.reachable
+                      ? 'critical'
+                      : gatewayHealth.apiHealthy && gatewayHealth.dbHealthy
+                      ? 'low'
+                      : 'high'
+                  }
+                  showDot
+                >
+                  {gatewayHealth.badgeLabel}
                 </Badge>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                {/* Real Live Backend Health Row */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: '#F0FDF4',
-                    border: '1px solid #DCFCE7',
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '0.825rem',
-                        fontWeight: 600,
-                        color: '#166534',
-                      }}
-                    >
-                      FastAPI Core Gateway ({healthData?.app_name || 'CyberShield AI API'})
-                    </div>
-                    <div style={{ fontSize: '0.725rem', color: '#15803D' }}>
-                      Database: {healthData?.database_status || 'healthy'} · Env: {healthData?.environment || 'development'}
-                    </div>
-                  </div>
-
-                  <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <div style={{ fontSize: '0.775rem', fontWeight: 700, color: '#16A34A' }}>
-                      v{healthData?.version || '0.2.0'}
-                    </div>
-                    <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
-                      HTTP 200 OK
-                    </div>
-                  </div>
-                </div>
-
-                {MOCK_SYSTEM_HEALTH.map((sys, idx) => (
+                {/* Core API Gateway & SQLite Health Row */}
+                {gatewayHealth.reachable ? (
                   <div
-                    key={idx}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       padding: '0.65rem 0.85rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: gatewayHealth.dbHealthy ? '#F0FDF4' : '#FFFBEB',
+                      border: gatewayHealth.dbHealthy ? '1px solid #DCFCE7' : '1px solid #FDE68A',
                     }}
                   >
                     <div>
@@ -1083,26 +1337,138 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         style={{
                           fontSize: '0.825rem',
                           fontWeight: 600,
-                          color: 'var(--text-main)',
+                          color: gatewayHealth.dbHealthy ? '#166534' : '#92400E',
                         }}
                       >
-                        {sys.service}
+                        Core API Gateway ({gatewayHealth.appName})
                       </div>
-                      <div style={{ fontSize: '0.725rem', color: 'var(--text-secondary)' }}>
-                        {sys.details}
+                      <div
+                        style={{
+                          fontSize: '0.725rem',
+                          color: gatewayHealth.dbHealthy ? '#15803D' : '#B45309',
+                        }}
+                      >
+                        API: {gatewayHealth.apiStatusLabel} · Database: {gatewayHealth.databaseStatusLabel} · Env: {gatewayHealth.environment}
                       </div>
                     </div>
 
                     <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ fontSize: '0.775rem', fontWeight: 700, color: '#16A34A' }}>
-                        {sys.uptime} uptime
+                      <div
+                        style={{
+                          fontSize: '0.775rem',
+                          fontWeight: 700,
+                          color: gatewayHealth.dbHealthy ? '#16A34A' : '#D97706',
+                        }}
+                      >
+                        v{gatewayHealth.version}
                       </div>
                       <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
-                        {sys.latency} latency
+                        GET /api/health
                       </div>
                     </div>
                   </div>
-                ))}
+                ) : (
+                  <div
+                    role="alert"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.65rem 0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: '#FEF2F2',
+                      border: '1px solid #FECACA',
+                      color: '#991B1B',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.825rem', fontWeight: 600 }}>
+                        Core API Gateway — Unavailable
+                      </div>
+                      <div style={{ fontSize: '0.725rem' }}>
+                        Database: {gatewayHealth.databaseStatusLabel} · {gatewayHealth.errorMessage}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      Unreachable
+                    </div>
+                  </div>
+                )}
+
+                {/* Real Detection Engine Component Count */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.825rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                      Deterministic Detection Engine
+                    </div>
+                    <div style={{ fontSize: '0.725rem', color: 'var(--text-secondary)' }}>
+                      {activeRulesCount} active detection rules ({detectionRules.length} total in SQLite)
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: '0.775rem', fontWeight: 700, color: 'var(--color-primary)' }}>
+                      {activeRulesCount} active
+                    </div>
+                    <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
+                      GET /api/detection-rules
+                    </div>
+                  </div>
+                </div>
+
+                {/* Real Stored Security Events Count */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.825rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                      Security Event Store
+                    </div>
+                    <div style={{ fontSize: '0.725rem', color: 'var(--text-secondary)' }}>
+                      Stored security events persisted in SQLite telemetry table
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: '0.775rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                      {totalEventCount.toLocaleString()} stored
+                    </div>
+                    <div style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>
+                      GET /api/events
+                    </div>
+                  </div>
+                </div>
+
+                {/* SLA Instrumentation Boundary Notice */}
+                <div
+                  style={{
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: '#F8FAFC',
+                    border: '1px dashed var(--border-color)',
+                    fontSize: '0.75rem',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <strong style={{ color: 'var(--text-main)' }}>SLA Instrumentation Status:</strong>{' '}
+                  {SLA_LIMITATION_NOTICE} Throughput (EPS) and subsystem response times are unavailable in this build.
+                </div>
               </div>
             </div>
 
@@ -1112,10 +1478,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 <div>
                   <div className="card-title" style={{ color: 'var(--color-primary)' }}>
                     <Sparkles size={18} color="var(--color-primary)" />
-                    <span>AI Investigation Assistant (SecOps Copilot)</span>
+                    <span>Quick Copilot (Rule-Based Analysis)</span>
                   </div>
                   <div className="card-subtitle">
-                    Context-aware security reasoning and automated playbook generator
+                    Deterministic database queries for incidents, events, detection findings, and rule playbooks
                   </div>
                 </div>
                 <button
@@ -1134,18 +1500,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                   <input
                     type="text"
                     className="input"
-                    placeholder="Ask Copilot: e.g. 'Synthesize root cause for INC-2026-0842'..."
+                    placeholder="Ask e.g. 'How many incidents are currently open?' or 'What are the latest security events?'"
                     value={quickPrompt}
                     onChange={(e) => setQuickPrompt(e.target.value)}
+                    disabled={isAiLoading}
+                    maxLength={500}
                     style={{ backgroundColor: '#FFFFFF' }}
                   />
                   <button
                     type="submit"
                     className="btn btn-primary"
-                    disabled={isAiLoading || !quickPrompt.trim()}
+                    disabled={isAiLoading || quickPrompt.trim().length < 2}
                   >
                     <Send size={15} />
-                    Ask
+                    {isAiLoading ? 'Querying...' : 'Ask'}
                   </button>
                 </form>
 
@@ -1155,30 +1523,119 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       padding: '0.75rem',
                       fontSize: '0.8rem',
                       color: 'var(--text-secondary)',
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border-color)',
                     }}
                   >
-                    ⚡ CyberShield AI analyzing telemetry graphs and MITRE correlation matrix...
+                    Querying backend Rule-Based Security Analysis Engine and live database records...
                   </div>
                 )}
 
-                {aiResponse && (
+                {!isAiLoading && aiError && (
                   <div
                     style={{
                       padding: '0.85rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: '#FFFFFF',
-                      border: '1px solid #BFDBFE',
+                      backgroundColor: '#FEF2F2',
+                      border: '1px solid #FECACA',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5,
+                      color: '#991B1B',
+                    }}
+                  >
+                    <strong>Backend Analysis Error:</strong> {aiError}
+                  </div>
+                )}
+
+                {!isAiLoading && !aiError && aiResult && (
+                  <div
+                    style={{
+                      padding: '0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: aiResult.supported ? '#FFFFFF' : '#FFFBEB',
+                      border: aiResult.supported ? '1px solid #BFDBFE' : '1px solid #FDE68A',
                       fontSize: '0.8rem',
                       lineHeight: 1.5,
                       color: 'var(--text-main)',
                       boxShadow: 'var(--shadow-xs)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.55rem',
                     }}
                   >
-                    {aiResponse}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: aiResult.supported ? 'var(--color-primary)' : '#B45309', textTransform: 'uppercase' }}>
+                        {aiResult.supported ? aiResult.analysis_type : 'Unsupported Query'}
+                      </span>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        Intent: {aiResult.intent}
+                      </span>
+                    </div>
+
+                    <div>{aiResult.answer}</div>
+
+                    {aiResult.citations.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', paddingTop: '0.35rem', borderTop: '1px solid var(--border-color)' }}>
+                        <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                          Database Citations:
+                        </span>
+                        {aiResult.citations.map((cit, idx) => (
+                          <div
+                            key={`${cit.entity_id}-${idx}`}
+                            style={{
+                              fontSize: '0.74rem',
+                              padding: '0.3rem 0.5rem',
+                              backgroundColor: 'var(--bg-secondary)',
+                              borderRadius: 'var(--radius-sm)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              gap: '0.5rem',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <span style={{ fontWeight: 600 }}>{cit.label}</span>
+                            {cit.detail && (
+                              <span style={{ color: 'var(--text-secondary)' }}>{cit.detail}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!aiResult.supported && aiResult.supported_topics.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', paddingTop: '0.35rem', borderTop: '1px solid #FDE68A' }}>
+                        {aiResult.supported_topics.slice(0, 5).map((topic) => (
+                          <button
+                            key={topic}
+                            type="button"
+                            onClick={() => {
+                              setQuickPrompt(topic);
+                              void submitQuickAiQuery(topic);
+                            }}
+                            style={{
+                              padding: '0.22rem 0.55rem',
+                              borderRadius: 'var(--radius-full)',
+                              fontSize: '0.7rem',
+                              border: '1px solid #FCD34D',
+                              backgroundColor: '#FFFFFF',
+                              cursor: 'pointer',
+                              color: '#92400E',
+                            }}
+                          >
+                            {topic}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                      {aiResult.disclaimer}
+                    </div>
                   </div>
                 )}
 
-                {!aiResponse && !isAiLoading && (
+                {!aiResult && !aiError && !isAiLoading && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                     <span
                       style={{
@@ -1187,13 +1644,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      Quick Suggested Inquiries:
+                      Supported Quick Queries (Live Database):
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                       {[
-                        'Explain Tor brute-force indicators',
-                        'Generate containment playbook for C2 beaconing',
-                        'Check CVE-2024-3400 exposure',
+                        'How many incidents are currently open?',
+                        'Are there any critical incidents?',
+                        'Which incidents need attention?',
+                        'What are the latest security events?',
+                        'What relevant detection findings are available?',
                       ].map((s, i) => (
                         <button
                           key={i}

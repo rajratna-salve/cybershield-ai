@@ -219,7 +219,15 @@ class ReportGenerator:
             total_logs = len(audit_logs)
             verified_logs = 0
             for log in audit_logs:
-                ts_iso = log.timestamp.isoformat() if log.timestamp else ""
+                if log.timestamp:
+                    ts_norm = (
+                        log.timestamp.replace(tzinfo=timezone.utc)
+                        if log.timestamp.tzinfo is None
+                        else log.timestamp
+                    )
+                    ts_iso = ts_norm.isoformat()
+                else:
+                    ts_iso = ""
                 expected_hash = compute_audit_hash(
                     log.id, log.operator, log.action, log.target, ts_iso
                 )

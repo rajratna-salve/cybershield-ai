@@ -28,7 +28,11 @@ import type {
   IncidentApiResponse,
 } from '../types/api';
 
-export const ReportsPage: React.FC = () => {
+interface ReportsPageProps {
+  defaultReportFormat?: ReportGeneratePayload['format'];
+}
+
+export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 'html' }) => {
   // Live State
   const [metrics, setMetrics] = useState<SOCMetricsApiResponse | null>(null);
   const [reports, setReports] = useState<GeneratedReportApiResponse[]>([]);
@@ -43,7 +47,11 @@ export const ReportsPage: React.FC = () => {
   // Generation Modal State
   const [isGenerateModalOpen, setIsGenerateModalOpen] = useState<boolean>(false);
   const [generateType, setGenerateType] = useState<ReportGeneratePayload['report_type']>('executive_ops');
-  const [generateFormat, setGenerateFormat] = useState<ReportGeneratePayload['format']>('html');
+  const [generateFormat, setGenerateFormat] = useState<ReportGeneratePayload['format']>(defaultReportFormat);
+
+  useEffect(() => {
+    setGenerateFormat(defaultReportFormat);
+  }, [defaultReportFormat]);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generateError, setGenerateError] = useState<string | null>(null);

@@ -30,7 +30,15 @@ import type {
   SigmaExportResponse,
 } from '../types/api';
 
-export const ThreatDetectionPage: React.FC = () => {
+interface ThreatDetectionPageProps {
+  initialSearchTerm?: string;
+  onClearNavParams?: () => void;
+}
+
+export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
+  initialSearchTerm,
+  onClearNavParams,
+}) => {
   const { canManageRules, role } = useAuth();
   const isViewer = role === 'viewer';
 
@@ -39,7 +47,15 @@ export const ThreatDetectionPage: React.FC = () => {
 
   // Rules list state
   const [rules, setRules] = useState<DetectionRule[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(initialSearchTerm || '');
+
+  useEffect(() => {
+    if (initialSearchTerm !== undefined) {
+      setActiveTab('rules');
+      setSearchTerm(initialSearchTerm);
+      onClearNavParams?.();
+    }
+  }, [initialSearchTerm, onClearNavParams]);
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -1127,6 +1143,10 @@ export const ThreatDetectionPage: React.FC = () => {
                 <Play size={13} />
                 <span>{isSimulating ? 'Evaluating...' : 'Re-run Simulation'}</span>
               </button>
+              <div style={{ width: '100%', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                Scope applied on backend: up to <strong>{simulationLimit}</strong> newest stored events within the last{' '}
+                <strong>{simulationDaysBack}</strong> UTC day{simulationDaysBack === 1 ? '' : 's'}.
+              </div>
             </div>
 
             {/* Loading Spinner */}

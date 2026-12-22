@@ -104,6 +104,27 @@ class PaginatedEventsResponse(BaseModel):
     total_pages: int
 
 
+class EventTrendBucket(BaseModel):
+    """Two-hour UTC aggregation bucket for security event volume."""
+    bucket_start: datetime
+    bucket_end: datetime
+    total_events: int = 0
+    flagged_events: int = 0
+    blocked_events: int = 0
+
+
+class EventTrendResponse(BaseModel):
+    """Time-bucketed security event trend derived from stored SecurityEvent records."""
+    hours: int
+    bucket_hours: int = 2
+    window_start: datetime
+    window_end: datetime
+    total_events: int = 0
+    flagged_events: int = 0
+    blocked_events: int = 0
+    buckets: List[EventTrendBucket] = Field(default_factory=list)
+
+
 class DetectionRuleResponse(BaseModel):
     """Detection rule schema representation."""
     id: str
@@ -589,6 +610,41 @@ class InvestigationPlaybookResponse(BaseModel):
     rule_status: str = "unknown"
     total_triggers: int = 0
     playbook_steps: AIPlaybookSteps
+    disclaimer: str
+
+
+class AIQuickQueryRequest(BaseModel):
+    """Validated query payload for the Overview Quick Copilot."""
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(..., min_length=2, max_length=500)
+
+    @field_validator("query")
+    @classmethod
+    def clean_query(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Query must contain at least 2 non-whitespace characters.")
+        return cleaned
+
+
+class AIQuickQueryCitation(BaseModel):
+    """Database record citation supporting a Quick Copilot response."""
+    entity_type: str  # incident, event, detection_rule, playbook
+    entity_id: str
+    label: str
+    detail: Optional[str] = None
+
+
+class AIQuickQueryResponse(BaseModel):
+    """Deterministic, database-backed response for the Overview Quick Copilot."""
+    analysis_type: str = "Rule-Based Security Analysis"
+    query: str
+    intent: str
+    supported: bool
+    answer: str
+    citations: List[AIQuickQueryCitation] = Field(default_factory=list)
+    supported_topics: List[str] = Field(default_factory=list)
+    generated_at: str
     disclaimer: str
 
 
@@ -1133,4 +1189,142 @@ class ConnectorsSummaryResponse(BaseModel):
     error_count: int
     total_events_ingested: int
     total_events_per_sec: int
+
+
+# ---------------------------------------------------------------------------
+# Global Search & User Preferences (Phase 11, M2)
+# ---------------------------------------------------------------------------
+
+VALID_LANDING_PAGES = {
+    "overview",
+    "events",
+    "detection",
+    "intelligence",
+    "incidents",
+    "alerts",
+    "reports",
+}
+VALID_EVENTS_PAGE_SIZES = {10, 25, 50, 100}
+VALID_TIMEZONES = {
+    "UTC",
+    "America/New_York",
+    "America/Los_Angeles",
+    "Europe/London",
+    "Asia/Kolkata",
+    "Asia/Tokyo",
+}
+VALID_REPORT_FORMATS = {"json", "csv", "html"}
+VALID_ALERT_SEVERITIES = {"critical", "high", "medium", "low"}
+
+
+class GlobalSearchItem(BaseModel):
+    """Normalized global search hit across SOC entity types."""
+    entity_type: str  # incident, event, alert, rule
+    id: str
+    title: str
+    subtitle: str
+    severity: Optional[str] = None
+    status: Optional[str] = None
+    target_page: str  # incidents, events, alerts, detection
+    timestamp: Optional[datetime] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class GlobalSearchResponse(BaseModel):
+    """Grouped global search response backed by live SQLite queries."""
+    query: str
+    total_results: int
+    incidents: List[GlobalSearchItem] = Field(default_factory=list)
+    events: List[GlobalSearchItem] = Field(default_factory=list)
+    alerts: List[GlobalSearchItem] = Field(default_factory=list)
+    detection_rules: List[GlobalSearchItem] = Field(default_factory=list)
+    counts: Dict[str, int] = Field(default_factory=dict)
+
+
+class UserPreferencesResponse(BaseModel):
+    """Persisted per-user workspace preferences response."""
+    id: str
+    user_id: str
+    default_landing_page: str
+    events_page_size: int
+    timezone: str
+    default_report_format: str
+    alert_min_severity: str
+    compact_tables: bool
+    auto_refresh_events: bool
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserPreferencesUpdateRequest(BaseModel):
+    """Validated payload for updating the authenticated user's preferences."""
+    model_config = ConfigDict(extra="forbid")
+
+    default_landing_page: Optional[str] = None
+    events_page_size: Optional[int] = None
+    timezone: Optional[str] = None
+    default_report_format: Optional[str] = None
+    alert_min_severity: Optional[str] = None
+    compact_tables: Optional[bool] = None
+    auto_refresh_events: Optional[bool] = None
+
+    @field_validator("default_landing_page")
+    @classmethod
+    def validate_landing_page(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip().lower()
+        if clean not in VALID_LANDING_PAGES:
+            raise ValueError(
+                f"Invalid default_landing_page '{v}'. Allowed: {', '.join(sorted(VALID_LANDING_PAGES))}"
+            )
+        return clean
+
+    @field_validator("events_page_size")
+    @classmethod
+    def validate_events_page_size(cls, v: Optional[int]) -> Optional[int]:
+        if v is None:
+            return None
+        if v not in VALID_EVENTS_PAGE_SIZES:
+            raise ValueError(
+                f"Invalid events_page_size '{v}'. Allowed: {', '.join(str(x) for x in sorted(VALID_EVENTS_PAGE_SIZES))}"
+            )
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip()
+        if clean not in VALID_TIMEZONES:
+            raise ValueError(
+                f"Invalid timezone '{v}'. Allowed: {', '.join(sorted(VALID_TIMEZONES))}"
+            )
+        return clean
+
+    @field_validator("default_report_format")
+    @classmethod
+    def validate_report_format(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip().lower()
+        if clean not in VALID_REPORT_FORMATS:
+            raise ValueError(
+                f"Invalid default_report_format '{v}'. Allowed: {', '.join(sorted(VALID_REPORT_FORMATS))}"
+            )
+        return clean
+
+    @field_validator("alert_min_severity")
+    @classmethod
+    def validate_alert_severity(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip().lower()
+        if clean not in VALID_ALERT_SEVERITIES:
+            raise ValueError(
+                f"Invalid alert_min_severity '{v}'. Allowed: {', '.join(sorted(VALID_ALERT_SEVERITIES))}"
+            )
+        return clean
 

@@ -9,8 +9,10 @@ import {
   Clock,
   ShieldAlert,
   CheckCheck,
+  Search,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { useNotifications } from '../context/useNotifications';
 import { Badge } from '../components/common/Badge';
 import { DemoNotice } from '../components/common/DemoNotice';
 import { ErrorMessage } from '../components/common/ErrorMessage';
@@ -20,16 +22,33 @@ import type {
   AlertSummaryApiResponse,
 } from '../types/api';
 
-export const AlertsPage: React.FC = () => {
+interface AlertsPageProps {
+  initialSearchTerm?: string;
+  onClearNavParams?: () => void;
+}
+
+export const AlertsPage: React.FC<AlertsPageProps> = ({
+  initialSearchTerm,
+  onClearNavParams,
+}) => {
+  const { refreshNotifications } = useNotifications();
   const [alerts, setAlerts] = useState<AlertNotificationApiResponse[]>([]);
   const [summary, setSummary] = useState<AlertSummaryApiResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
+  const [searchTerm, setSearchTerm] = useState<string>(initialSearchTerm || '');
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
+
+  useEffect(() => {
+    if (initialSearchTerm !== undefined) {
+      setSearchTerm(initialSearchTerm);
+      onClearNavParams?.();
+    }
+  }, [initialSearchTerm, onClearNavParams]);
 
   // Action states
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -49,6 +68,7 @@ export const AlertsPage: React.FC = () => {
           channel: channelFilter !== 'all' ? channelFilter : undefined,
           status: statusFilter !== 'all' ? statusFilter : undefined,
           severity: severityFilter !== 'all' ? severityFilter : undefined,
+          search: searchTerm.trim() ? searchTerm.trim() : undefined,
         }),
         api.getAlertSummary(),
       ]);
@@ -60,7 +80,7 @@ export const AlertsPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [channelFilter, statusFilter, severityFilter]);
+  }, [searchTerm, channelFilter, statusFilter, severityFilter]);
 
   useEffect(() => {
     fetchAlertsAndSummary();
@@ -71,8 +91,9 @@ export const AlertsPage: React.FC = () => {
     try {
       const updated = await api.acknowledgeAlert(alertId);
       setAlerts((prev) => prev.map((a) => (a.id === alertId ? updated : a)));
-      // Refresh summary counters
+      // Refresh summary counters and shared notification state
       api.getAlertSummary().then(setSummary).catch(() => {});
+      void refreshNotifications();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to acknowledge alert.';
       alert(msg);
@@ -99,6 +120,7 @@ export const AlertsPage: React.FC = () => {
       setSilenceModalAlert(null);
       setSilenceReason('');
       api.getAlertSummary().then(setSummary).catch(() => {});
+      void refreshNotifications();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to silence alert.';
       alert(msg);
@@ -113,6 +135,7 @@ export const AlertsPage: React.FC = () => {
       const updated = await api.resolveAlert(alertId);
       setAlerts((prev) => prev.map((a) => (a.id === alertId ? updated : a)));
       api.getAlertSummary().then(setSummary).catch(() => {});
+      void refreshNotifications();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to resolve alert.';
       alert(msg);
@@ -184,6 +207,20 @@ export const AlertsPage: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+            <div className="input-with-icon" style={{ width: '210px' }}>
+              <span className="input-icon">
+                <Search size={14} />
+              </span>
+              <input
+                type="text"
+                className="input"
+                placeholder="Search title, asset, rule..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                aria-label="Filter alerts by keyword"
+              />
+            </div>
+
             <select
               className="select"
               style={{ width: '150px' }}

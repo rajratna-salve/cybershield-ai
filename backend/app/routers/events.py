@@ -5,11 +5,11 @@ Provides ingestion, paginated listing, and detail retrieval for security telemet
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Integer, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -17,10 +17,12 @@ from app.models import SecurityEvent, User
 from app.schemas import (
     EventIngestRequest,
     EventIngestResponse,
+    EventTrendBucket,
+    EventTrendResponse,
     PaginatedEventsResponse,
     SecurityEventResponse,
 )
-from app.services.auth import get_current_user, require_authenticated_user
+from app.services.auth import require_analyst_or_admin, require_authenticated_user
 from app.services.detection import DetectionEngine
 
 router = APIRouter(prefix="/api/events", tags=["Security Events"])
@@ -34,6 +36,7 @@ router = APIRouter(prefix="/api/events", tags=["Security Events"])
 )
 def ingest_event(
     payload: EventIngestRequest,
+    current_user: User = Depends(require_analyst_or_admin),
     db: Session = Depends(get_db),
 ):
     """
@@ -177,6 +180,118 @@ def list_events(
         page=page,
         page_size=page_size,
         total_pages=total_pages,
+    )
+
+
+def _utc_now() -> datetime:
+    """Return current UTC timestamp (isolated helper for deterministic testing)."""
+    return datetime.now(timezone.utc)
+
+
+@router.get(
+    "/trend",
+    response_model=EventTrendResponse,
+    summary="Get two-hour UTC aggregated security event trend counts",
+)
+def get_event_trend(
+    hours: int = Query(
+        24,
+        ge=2,
+        le=168,
+        description="Lookback window in hours (even integer between 2 and 168)",
+    ),
+    current_user: User = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Aggregate stored SecurityEvent counts across ordered 2-hour UTC buckets.
+    Uses database-side grouping and counts strictly from stored `status` values
+    ('flagged', 'blocked') without exposing payloads or fabricating baselines.
+    """
+    if hours % 2 != 0:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Query parameter 'hours' must be an even integer (multiple of 2) between 2 and 168.",
+        )
+
+    bucket_hours = 2
+    bucket_seconds = bucket_hours * 3600
+    num_buckets = hours // bucket_hours
+
+    # Anchor UTC window end to the current second + 1s slack for events written in this second
+    now_utc = _utc_now()
+    window_end = now_utc.replace(microsecond=0) + timedelta(seconds=1)
+    window_start = window_end - timedelta(hours=hours)
+    start_epoch = int(window_start.timestamp())
+
+    # SQLite stores naive UTC timestamps; compare using naive UTC datetimes
+    dialect_name = db.bind.dialect.name if db.bind is not None else "sqlite"
+    filter_start = window_start.replace(tzinfo=None) if dialect_name == "sqlite" else window_start
+    filter_end = window_end.replace(tzinfo=None) if dialect_name == "sqlite" else window_end
+
+    if dialect_name == "sqlite":
+        epoch_expr = cast(func.strftime("%s", SecurityEvent.timestamp), Integer)
+    else:
+        epoch_expr = cast(func.extract("epoch", SecurityEvent.timestamp), Integer)
+
+    bucket_idx_expr = (epoch_expr - start_epoch) / bucket_seconds
+
+    rows = db.execute(
+        select(
+            bucket_idx_expr.label("bucket_idx"),
+            func.count(SecurityEvent.id).label("total_events"),
+            func.sum(case((SecurityEvent.status == "flagged", 1), else_=0)).label("flagged_events"),
+            func.sum(case((SecurityEvent.status == "blocked", 1), else_=0)).label("blocked_events"),
+        )
+        .where(
+            SecurityEvent.timestamp >= filter_start,
+            SecurityEvent.timestamp <= filter_end,
+        )
+        .group_by(bucket_idx_expr)
+    ).all()
+
+    counts_by_bucket: dict[int, tuple[int, int, int]] = {}
+    for row in rows:
+        raw_idx = int(row.bucket_idx) if row.bucket_idx is not None else 0
+        clamped_idx = max(0, min(num_buckets - 1, raw_idx))
+        prev_total, prev_flagged, prev_blocked = counts_by_bucket.get(clamped_idx, (0, 0, 0))
+        counts_by_bucket[clamped_idx] = (
+            prev_total + int(row.total_events or 0),
+            prev_flagged + int(row.flagged_events or 0),
+            prev_blocked + int(row.blocked_events or 0),
+        )
+
+    buckets: list[EventTrendBucket] = []
+    grand_total = 0
+    grand_flagged = 0
+    grand_blocked = 0
+
+    for idx in range(num_buckets):
+        b_start = window_start + timedelta(hours=idx * bucket_hours)
+        b_end = b_start + timedelta(hours=bucket_hours)
+        t_count, f_count, b_count = counts_by_bucket.get(idx, (0, 0, 0))
+        grand_total += t_count
+        grand_flagged += f_count
+        grand_blocked += b_count
+        buckets.append(
+            EventTrendBucket(
+                bucket_start=b_start,
+                bucket_end=b_end,
+                total_events=t_count,
+                flagged_events=f_count,
+                blocked_events=b_count,
+            )
+        )
+
+    return EventTrendResponse(
+        hours=hours,
+        bucket_hours=bucket_hours,
+        window_start=window_start,
+        window_end=window_end,
+        total_events=grand_total,
+        flagged_events=grand_flagged,
+        blocked_events=grand_blocked,
+        buckets=buckets,
     )
 
 

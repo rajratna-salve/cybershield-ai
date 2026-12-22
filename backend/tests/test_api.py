@@ -314,3 +314,136 @@ class TestAuditLogs:
         make_audit_log(db_session)
         item = client.get("/api/audit-logs").json()["items"][0]
         assert len(item["verification_hash"]) == 64  # SHA-256 hex
+
+    def test_audit_logs_search_matches_action_operator_and_target(self, client, db_session):
+        make_audit_log(
+            db_session,
+            operator="Alice Mercer",
+            action="RULE_UPDATED:CS-001",
+            target="Rule:alpha-node",
+        )
+        make_audit_log(
+            db_session,
+            operator="Bob Vance",
+            action="INCIDENT_NOTE_ADDED",
+            target="Asset:srv-web-99",
+        )
+        make_audit_log(
+            db_session,
+            operator="Charlie Day",
+            action="USER_LOGOUT",
+            target="Session:omega",
+        )
+
+        # Match by action (case-insensitive)
+        resp_action = client.get("/api/audit-logs?search=rule_updated")
+        assert resp_action.status_code == 200
+        assert resp_action.json()["total"] == 1
+        assert resp_action.json()["items"][0]["operator"] == "Alice Mercer"
+
+        # Match by operator (case-insensitive)
+        resp_operator = client.get("/api/audit-logs?search=bob%20vance")
+        assert resp_operator.status_code == 200
+        assert resp_operator.json()["total"] == 1
+        assert resp_operator.json()["items"][0]["action"] == "INCIDENT_NOTE_ADDED"
+
+        # Match by target (case-insensitive)
+        resp_target = client.get("/api/audit-logs?search=SESSION:OMEGA")
+        assert resp_target.status_code == 200
+        assert resp_target.json()["total"] == 1
+        assert resp_target.json()["items"][0]["operator"] == "Charlie Day"
+
+        # Targeted target filter also works
+        resp_tgt_filter = client.get("/api/audit-logs?target=srv-web-99")
+        assert resp_tgt_filter.status_code == 200
+        assert resp_tgt_filter.json()["total"] == 1
+        assert resp_tgt_filter.json()["items"][0]["target"] == "Asset:srv-web-99"
+
+        # No matching results
+        resp_none = client.get("/api/audit-logs?search=nonexistent-keyword-xyz")
+        assert resp_none.status_code == 200
+        assert resp_none.json()["total"] == 0
+        assert resp_none.json()["items"] == []
+
+    def test_audit_logs_search_pagination_after_filtering(self, client, db_session):
+        for i in range(5):
+            make_audit_log(
+                db_session,
+                operator="Analyst Search",
+                action=f"INCIDENT_CHECK_{i}",
+                target=f"host-target-{i}",
+            )
+        for i in range(3):
+            make_audit_log(
+                db_session,
+                operator="Other Operator",
+                action=f"LOGIN_CHECK_{i}",
+                target=f"session-{i}",
+            )
+
+        page1 = client.get("/api/audit-logs?search=host-target&page=1&page_size=2")
+        assert page1.status_code == 200
+        data1 = page1.json()
+        assert data1["total"] == 5
+        assert data1["total_pages"] == 3
+        assert len(data1["items"]) == 2
+        assert data1["page"] == 1
+
+        page3 = client.get("/api/audit-logs?search=host-target&page=3&page_size=2")
+        assert page3.status_code == 200
+        data3 = page3.json()
+        assert data3["total"] == 5
+        assert data3["total_pages"] == 3
+        assert len(data3["items"]) == 1
+        assert data3["page"] == 3
+
+    def test_audit_logs_search_escapes_sql_like_wildcards(self, client, db_session):
+        make_audit_log(
+            db_session,
+            operator="op_special",
+            action="DISCOUNT_100%_CHECK",
+            target=r"C:\sec\logs",
+        )
+        make_audit_log(
+            db_session,
+            operator="opXspecial",
+            action="DISCOUNT_1000_CHECK",
+            target="C:/sec/other",
+        )
+
+        # Literal '%' should match only the row containing '%'
+        resp_pct = client.get("/api/audit-logs?search=100%25")
+        assert resp_pct.status_code == 200
+        assert resp_pct.json()["total"] == 1
+        assert resp_pct.json()["items"][0]["action"] == "DISCOUNT_100%_CHECK"
+
+        # Literal '_' should match only 'op_special', not 'opXspecial'
+        resp_underscore = client.get("/api/audit-logs?search=op_special")
+        assert resp_underscore.status_code == 200
+        assert resp_underscore.json()["total"] == 1
+        assert resp_underscore.json()["items"][0]["operator"] == "op_special"
+
+        # Literal backslash should match only the row containing '\'
+        resp_backslash = client.get("/api/audit-logs?search=C%3A%5Csec")
+        assert resp_backslash.status_code == 200
+        assert resp_backslash.json()["total"] == 1
+        assert resp_backslash.json()["items"][0]["target"] == r"C:\sec\logs"
+
+    def test_audit_logs_search_requires_auth(self, unauthenticated_client):
+        assert unauthenticated_client.get("/api/audit-logs?search=test").status_code == 401
+
+    def test_audit_logs_search_forbidden_for_viewer(self, viewer_client):
+        assert viewer_client.get("/api/audit-logs?search=test").status_code == 403
+
+    def test_audit_logs_search_allowed_for_analyst(self, analyst_client):
+        assert analyst_client.get("/api/audit-logs?search=test").status_code == 200
+
+    def test_audit_logs_search_allowed_for_admin(self, admin_client):
+        assert admin_client.get("/api/audit-logs?search=test").status_code == 200
+
+    def test_audit_logs_invalid_query_params_rejected(self, client):
+        too_long = "x" * 129
+        assert client.get(f"/api/audit-logs?search={too_long}").status_code == 422
+        assert client.get(f"/api/audit-logs?target={too_long}").status_code == 422
+        assert client.get("/api/audit-logs?page=0").status_code == 422
+        assert client.get("/api/audit-logs?page_size=201").status_code == 422

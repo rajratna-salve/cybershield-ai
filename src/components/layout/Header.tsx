@@ -9,16 +9,17 @@ import {
   LogOut,
 } from 'lucide-react';
 import type { PageId } from '../../types';
-import { MOCK_ALERTS } from '../../data/mockData';
+import { normalizeUserRole } from '../../types';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/useNotifications';
+import { getSearchShortcutLabel } from '../common/globalSearchStore';
 
 interface HeaderProps {
   activePage: PageId;
   onToggleSidebar: () => void;
   onOpenNotifications: () => void;
-  searchQuery: string;
-  onSearchChange: (query: string) => void;
+  onOpenSearch: () => void;
 }
 
 const PAGE_METADATA: Record<PageId, { title: string; category: string; description: string }> = {
@@ -70,7 +71,7 @@ const PAGE_METADATA: Record<PageId, { title: string; category: string; descripti
   team: {
     title: 'Team & Role-Based Access (RBAC)',
     category: 'Platform Administration',
-    description: 'SOC roster, analyst permission tiers, multi-factor authentication, and API credentials.',
+    description: 'SOC roster, analyst permission tiers, role-based access control, and JWT session credentials.',
   },
   integrations: {
     title: 'Security Integrations Hub',
@@ -80,7 +81,7 @@ const PAGE_METADATA: Record<PageId, { title: string; category: string; descripti
   settings: {
     title: 'Platform Settings & Policies',
     category: 'Platform Administration',
-    description: 'Retention windows, detection sensitivity parameters, and notification preferences.',
+    description: 'Persisted user workspace preferences, display defaults, and platform policy transparency.',
   },
 };
 
@@ -88,14 +89,16 @@ export const Header: React.FC<HeaderProps> = ({
   activePage,
   onToggleSidebar,
   onOpenNotifications,
-  searchQuery,
-  onSearchChange,
+  onOpenSearch,
 }) => {
   const { user, logout } = useAuth();
+  const { unreadCount, hasLoaded: notificationsLoaded, error: notificationsError } = useNotifications();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [isBackendHealthy, setIsBackendHealthy] = useState<boolean | null>(null);
   const meta = PAGE_METADATA[activePage];
-  const unreadAlertsCount = MOCK_ALERTS.filter((a) => a.status === 'dispatched').length;
+  const unreadAlertsCount = notificationsLoaded && !notificationsError ? unreadCount : 0;
+  const shortcutLabel = getSearchShortcutLabel();
+  const normalizedRoleLabel = normalizeUserRole(user?.role).replace('_', ' ').toUpperCase();
 
   useEffect(() => {
     let isMounted = true;
@@ -162,29 +165,46 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right Controls: Search, Threat Status, Alerts, Profile */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-        {/* Global Search Bar */}
+        {/* Global Search Trigger */}
         <div style={{ width: '260px' }} className="header-search">
-          <div className="input-with-icon">
-            <span className="input-icon">
-              <Search size={15} />
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label={`Open global search (${shortcutLabel})`}
+            style={{
+              width: '100%',
+              height: '36px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              padding: '0 0.65rem 0 0.85rem',
+              backgroundColor: 'var(--bg-secondary)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-full)',
+              color: 'var(--text-secondary)',
+              fontSize: '0.8rem',
+              cursor: 'pointer',
+              fontFamily: 'var(--font-sans)',
+              transition: 'border-color var(--transition-fast), background-color var(--transition-fast)',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.borderColor = 'var(--color-primary-border)';
+              e.currentTarget.style.backgroundColor = '#FFFFFF';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.borderColor = 'var(--border-color)';
+              e.currentTarget.style.backgroundColor = 'var(--bg-secondary)';
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+              <Search size={15} color="var(--text-muted)" />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                Search incidents, events, rules...
+              </span>
             </span>
-            <input
-              type="text"
-              className="input"
-              placeholder="Search IP, Hash, CVE, Rule..."
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
+            <kbd
               style={{
-                height: '36px',
-                fontSize: '0.8rem',
-                backgroundColor: 'var(--bg-secondary)',
-                borderRadius: 'var(--radius-full)',
-              }}
-            />
-            <span
-              style={{
-                position: 'absolute',
-                right: '0.65rem',
                 fontSize: '0.65rem',
                 fontWeight: 600,
                 color: 'var(--text-muted)',
@@ -192,12 +212,25 @@ export const Header: React.FC<HeaderProps> = ({
                 border: '1px solid var(--border-color)',
                 padding: '0.1rem 0.35rem',
                 borderRadius: '4px',
+                flexShrink: 0,
               }}
             >
-              Ctrl+K
-            </span>
-          </div>
+              {shortcutLabel}
+            </kbd>
+          </button>
         </div>
+
+        {/* Mobile Global Search Button */}
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="btn-icon mobile-search-btn"
+          aria-label="Open global search"
+          title={`Global Search (${shortcutLabel})`}
+          style={{ display: 'none' }}
+        >
+          <Search size={17} />
+        </button>
 
         {/* Operational Status Pill */}
         <div
@@ -338,11 +371,11 @@ export const Header: React.FC<HeaderProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0.5rem', fontSize: '0.775rem', color: 'var(--text-secondary)' }}>
                   <ShieldCheck size={14} color="var(--color-primary)" />
-                  <span>Hardware MFA Enforced</span>
+                  <span>RBAC Enforced ({normalizedRoleLabel})</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0.5rem', fontSize: '0.775rem', color: 'var(--text-secondary)' }}>
                   <CheckCircle2 size={14} color="#16A34A" />
-                  <span>Session Key: Valid (JWT)</span>
+                  <span>Session Key: Valid (JWT + bcrypt)</span>
                 </div>
                 <button
                   type="button"

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { PageId } from '../../types';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/useNotifications';
 
 
 interface SidebarProps {
@@ -41,6 +42,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const { user, role } = useAuth();
+  const { unreadCount, hasLoaded: notificationsLoaded, error: notificationsError } = useNotifications();
+  const alertsBadge =
+    notificationsLoaded && !notificationsError && unreadCount > 0
+      ? String(unreadCount)
+      : undefined;
   const mainNavItems: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'events', label: 'Security Events', icon: Activity, badge: 'Live' },
@@ -48,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'intelligence', label: 'Threat Intelligence', icon: Globe2 },
     { id: 'incidents', label: 'Incidents', icon: AlertTriangle, badge: '7', badgeVariant: 'critical' },
     { id: 'assistant', label: 'AI Assistant', icon: Sparkles, badge: 'Copilot', badgeVariant: 'primary' },
-    { id: 'alerts', label: 'Alerts', icon: Bell, badge: '4', badgeVariant: 'high' },
+    { id: 'alerts', label: 'Alerts', icon: Bell, badge: alertsBadge, badgeVariant: 'high' },
     { id: 'reports', label: 'Reports', icon: FileText },
     { id: 'audit', label: 'Audit Logs', icon: ScrollText },
   ];
