@@ -241,12 +241,52 @@ export interface UserCreatePayload {
 
 export interface UserUpdatePayload {
   full_name?: string;
+  email?: string;
   role?: 'admin' | 'security_analyst' | 'viewer';
   is_active?: boolean;
 }
 
 export interface UserPasswordResetPayload {
   new_password: string;
+}
+
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ResetPasswordWithTokenPayload {
+  token: string;
+  new_password: string;
+}
+
+export interface AcceptInvitePayload {
+  token: string;
+  password: string;
+  full_name?: string;
+}
+
+export interface DemoEmailPreview {
+  to_email: string;
+  subject: string;
+  body: string;
+  action_url: string;
+  notice: string;
+}
+
+export interface ActionTokenMessageResponse {
+  status: string;
+  message: string;
+  demo_mode?: boolean;
+  demo_email?: DemoEmailPreview | null;
+}
+
+export interface InvitationDispatchResponse {
+  status: string;
+  message: string;
+  email: string;
+  expires_at: string;
+  demo_mode?: boolean;
+  demo_email?: DemoEmailPreview | null;
 }
 
 export interface UserQueryParams {

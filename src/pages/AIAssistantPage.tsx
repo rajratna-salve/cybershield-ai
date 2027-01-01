@@ -32,64 +32,9 @@ const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: 'msg-1',
     sender: 'assistant',
-    timestamp: '10:20 AM',
+    timestamp: 'Ready',
     content:
-      'Greetings Analyst. I am CyberShield SecOps Copilot powered by the backend Rule-Based Security Analysis Engine. I analyze real incidents, events, detection rules, and threat indicators stored in your SQLite database.\n\nYou can ask me to analyze an incident (e.g. "Analyze incident inc-1"), inspect a security event (e.g. "Analyze event evt-1"), or retrieve an investigation playbook (e.g. "Playbook for CS-002").',
-  },
-  {
-    id: 'msg-2',
-    sender: 'user',
-    timestamp: '10:21 AM',
-    content:
-      'Synthesize investigation playbook for CS-002 (SSH Brute Force).',
-  },
-  {
-    id: 'msg-3',
-    sender: 'assistant',
-    timestamp: '10:21 AM',
-    content:
-      'Here is the verified investigation playbook for rule CS-002 (SSH Brute-Force Velocity Threshold):',
-    mitreMapping: 'T1110 - Brute Force',
-    recommendedAction: 'Enforce perimeter IP block & rotate SSH host credentials',
-    playbookResponse: {
-      analysis_type: 'Rule-Based Security Analysis',
-      generated_at: '2026-10-18T10:21:00Z',
-      rule_code: 'CS-002',
-      rule_name: 'SSH Brute-Force Velocity Threshold',
-      description:
-        'Detects >= 5 SSH authentication attempts from a single source IP within 10 minutes.',
-      mitre_id: 'T1110',
-      mitre_name: 'Brute Force',
-      rule_status: 'active',
-      total_triggers: 3,
-      playbook_steps: {
-        containment: [
-          'Temporarily block the attacking source IP at the network perimeter.',
-          'If internal, isolate the host initiating the brute-force attempts.',
-          'Enforce account lockout policies on the targeted SSH service.',
-        ],
-        investigation: [
-          'Determine whether any authentication attempts succeeded.',
-          'Review target host SSH logs for accepted sessions from the source IP.',
-          'Check whether the source IP appears in threat intelligence databases.',
-          'Verify SSH configuration: is password authentication disabled?',
-          'Identify all user accounts targeted during the attack window.',
-        ],
-        eradication: [
-          'Rotate credentials for any accounts that may have been compromised.',
-          'Enforce SSH key-based authentication only (disable PasswordAuthentication).',
-          'Deploy fail2ban or equivalent rate-limiting on SSH services.',
-        ],
-        recovery: [
-          'Confirm brute-force activity has stopped.',
-          'Verify no unauthorized SSH sessions remain active.',
-          'Update firewall ACLs if the source was external.',
-          'Document the attack timeline and update detection thresholds if needed.',
-        ],
-      },
-      disclaimer:
-        'This playbook provides advisory recommendations based on documented incident response procedures. All actions require analyst judgment and organizational approval before execution.',
-    },
+      'Welcome Analyst. CyberShield SecOps Copilot uses the deterministic backend Rule-Based Security Analysis Engine (no external LLM). Responses are generated from real incidents, events, detection rules, and threat indicators stored in your SQLite database.\n\nTry asking to:\n• Analyze an incident (e.g. "Analyze incident inc-1")\n• Inspect a security event (e.g. "Analyze event evt-1")\n• Retrieve a documented playbook (e.g. "Playbook for CS-002")\n• Ask a general SOC question (routed to POST /api/ai/quick-query)',
   },
 ];
 
@@ -234,40 +179,38 @@ export const AIAssistantPage: React.FC = () => {
           ]);
         }
       } else {
-        // Fallback to rule-based contextual response
-        setTimeout(() => {
-          let replyContent = '';
-          let mitre = 'MITRE ATT&CK Correlated';
-          let action = 'Review SOC Playbook';
-
-          const lower = textToSend.toLowerCase();
-          if (lower.includes('beacon') || lower.includes('c2')) {
-            replyContent =
-              '### 🛑 Command & Control (C2) Response Guidance\n\n**Observed Patterns:**\nPeriodic outbound beaconing with low jitter (<5%) or direct connection to threat intelligence IOCs (e.g. `telemetry-cdn-updates[.]top`).\n\n**Action Plan:**\n1. **Containment:** Quarantine endpoint via EDR network isolation.\n2. **DNS Sinkhole:** Block destination domain at perimeter DNS resolver.\n3. **Memory Capture:** Initiate memory acquisition for LSASS / process injection analysis.\n\n💡 Tip: To view the full structured playbook, ask for "Playbook for CS-003".';
-            mitre = 'T1071.001 - Web Protocols (C2)';
-            action = 'EDR Network Isolation Enforced';
-          } else if (lower.includes('sigma') || lower.includes('rule')) {
-            replyContent =
-              '### 📜 Detection Rule Architecture\n\nCyberShield AI employs deterministic detection rules matching signature indicators and velocity thresholds:\n- **CS-001**: Tor Exit Node Contact (T1090)\n- **CS-002**: SSH Brute-Force Velocity Threshold (T1110)\n- **CS-012**: Multi-Port Sweep / Reconnaissance Scan (T1046)\n\nAll rules log triggers to the immutable audit trail with SHA-256 integrity verification.\n\n💡 Tip: Query any rule directly by typing "Playbook for CS-001" or "Playbook for CS-002".';
-            mitre = 'T1110 - Brute Force';
-            action = 'Deploy Rule to Detection Engine';
-          } else {
-            replyContent = `### 🛡️ AI Security Advisory for "${textToSend}"\n\n**System Status & Telemetry Context:**\nAnalysis of the local SQLite database indicates deterministic rule processing is operational. Active security events and threat intelligence indicators are correlated in real time.\n\n**Recommended Investigation Steps:**\n- If investigating a specific incident, provide the Incident ID (e.g., "Analyze incident inc-1").\n- If analyzing a suspicious raw event, provide the Event ID (e.g., "Analyze event evt-1").\n- To view standard operating procedures for any threat category, ask for "Playbook for CS-002" or "Playbook for CS-012".`;
-          }
-
+        // Route general SOC queries to the real backend quick-query endpoint
+        try {
+          const res = await api.quickAiQuery({ query: textToSend.trim() });
+          const citationLines =
+            res.citations && res.citations.length > 0
+              ? `\n\nCitations:\n${res.citations.map((c) => `• ${c.entity_type}: ${c.label}${c.detail ? ` — ${c.detail}` : ''}`).join('\n')}`
+              : '';
           const assistantMsg: ChatMessage = {
             id: `msg-${Date.now() + 1}`,
             sender: 'assistant',
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            content: replyContent,
-            mitreMapping: mitre,
-            recommendedAction: action,
+            content: `${res.answer}${citationLines}\n\nNote: ${res.disclaimer}`,
+            mitreMapping: res.intent ? `Intent: ${res.intent}` : undefined,
+            recommendedAction: 'Advisory only — no automated security action executed',
           };
-
           setMessages((prev) => [...prev, assistantMsg]);
-          setIsTyping(false);
-        }, 400);
-        return;
+        } catch (err: unknown) {
+          const detail =
+            err instanceof ApiClientError
+              ? err.message
+              : 'Unable to reach backend /api/ai/quick-query endpoint.';
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `msg-${Date.now() + 1}`,
+              sender: 'assistant',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              content: `Query could not be completed.\n\nDetail: ${detail}`,
+              isError: true,
+            },
+          ]);
+        }
       }
     } finally {
       setIsTyping(false);
@@ -297,7 +240,7 @@ export const AIAssistantPage: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: 'var(--bg-main)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -306,12 +249,12 @@ export const AIAssistantPage: React.FC = () => {
                 width: '36px',
                 height: '36px',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: '#EFF6FF',
+                backgroundColor: 'var(--color-primary-light)',
                 color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                border: '1px solid #BFDBFE',
+                border: '1px solid var(--color-primary-border)',
               }}
             >
               <Sparkles size={20} />
@@ -374,7 +317,7 @@ export const AIAssistantPage: React.FC = () => {
                     width: '32px',
                     height: '32px',
                     borderRadius: '50%',
-                    backgroundColor: msg.isError ? '#DC2626' : 'var(--color-primary)',
+                    backgroundColor: msg.isError ? 'var(--color-danger)' : 'var(--color-primary)',
                     color: '#FFFFFF',
                     display: 'flex',
                     alignItems: 'center',
@@ -388,7 +331,7 @@ export const AIAssistantPage: React.FC = () => {
 
               <div
                 style={{
-                  backgroundColor: msg.sender === 'user' ? 'var(--color-primary)' : '#FFFFFF',
+                  backgroundColor: msg.sender === 'user' ? 'var(--color-primary)' : 'var(--bg-main)',
                   color: msg.sender === 'user' ? '#FFFFFF' : 'var(--text-main)',
                   borderRadius: 'var(--radius-lg)',
                   padding: '1rem 1.25rem',
@@ -396,7 +339,7 @@ export const AIAssistantPage: React.FC = () => {
                   border: msg.sender === 'user'
                     ? 'none'
                     : msg.isError
-                    ? '1px solid #FECACA'
+                    ? '1px solid var(--color-danger-border)'
                     : '1px solid var(--border-color)',
                   fontSize: '0.85rem',
                   lineHeight: 1.55,
@@ -465,14 +408,14 @@ export const AIAssistantPage: React.FC = () => {
                         gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
                         gap: '0.5rem',
                         padding: '0.65rem',
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: 'var(--bg-main)',
                         borderRadius: 'var(--radius-sm)',
                         border: '1px solid var(--border-color)',
                       }}
                     >
                       <div>
                         <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Risk Level</span>
-                        <div style={{ fontWeight: 700, fontSize: '0.85rem', color: msg.incidentAnalysis.risk_assessment.risk_level === 'Critical' ? '#DC2626' : '#D97706' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.85rem', color: msg.incidentAnalysis.risk_assessment.risk_level === 'Critical' ? 'var(--color-danger)' : 'var(--color-warning)' }}>
                           {msg.incidentAnalysis.risk_assessment.risk_level}
                         </div>
                       </div>
@@ -509,11 +452,11 @@ export const AIAssistantPage: React.FC = () => {
                               style={{
                                 padding: '0.2rem 0.55rem',
                                 borderRadius: 'var(--radius-sm)',
-                                backgroundColor: '#EFF6FF',
+                                backgroundColor: 'var(--color-primary-light)',
                                 color: 'var(--color-primary)',
                                 fontSize: '0.75rem',
                                 fontWeight: 600,
-                                border: '1px solid #BFDBFE',
+                                border: '1px solid var(--color-primary-border)',
                               }}
                             >
                               📌 {m.technique_id} — {m.technique_name} ({m.source})
@@ -536,7 +479,7 @@ export const AIAssistantPage: React.FC = () => {
                               style={{
                                 fontSize: '0.75rem',
                                 padding: '0.35rem 0.5rem',
-                                backgroundColor: '#FFFFFF',
+                                backgroundColor: 'var(--bg-main)',
                                 borderRadius: 'var(--radius-sm)',
                                 border: '1px solid var(--border-color)',
                                 display: 'flex',
@@ -574,7 +517,7 @@ export const AIAssistantPage: React.FC = () => {
                     <div
                       style={{
                         padding: '0.5rem 0.75rem',
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: 'var(--bg-main)',
                         borderRadius: 'var(--radius-sm)',
                         fontSize: '0.725rem',
                         color: 'var(--text-muted)',
@@ -618,10 +561,10 @@ export const AIAssistantPage: React.FC = () => {
                         style={{
                           fontSize: '0.75rem',
                           padding: '0.15rem 0.45rem',
-                          backgroundColor: '#EFF6FF',
+                          backgroundColor: 'var(--color-primary-light)',
                           color: 'var(--color-primary)',
                           borderRadius: 'var(--radius-sm)',
-                          border: '1px solid #BFDBFE',
+                          border: '1px solid var(--color-primary-border)',
                         }}
                       >
                         MITRE {msg.playbookResponse.mitre_id} ({msg.playbookResponse.mitre_name})
@@ -638,12 +581,12 @@ export const AIAssistantPage: React.FC = () => {
                       <div
                         style={{
                           padding: '0.65rem',
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: 'var(--bg-main)',
                           borderRadius: 'var(--radius-sm)',
                           border: '1px solid var(--border-color)',
                         }}
                       >
-                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: '#DC2626', marginBottom: '0.35rem' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--color-danger)', marginBottom: '0.35rem' }}>
                           1. Containment Actions
                         </div>
                         <ul style={{ margin: 0, paddingLeft: '1rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -657,12 +600,12 @@ export const AIAssistantPage: React.FC = () => {
                       <div
                         style={{
                           padding: '0.65rem',
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: 'var(--bg-main)',
                           borderRadius: 'var(--radius-sm)',
                           border: '1px solid var(--border-color)',
                         }}
                       >
-                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: '#2563EB', marginBottom: '0.35rem' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--color-primary)', marginBottom: '0.35rem' }}>
                           2. Investigation Steps
                         </div>
                         <ul style={{ margin: 0, paddingLeft: '1rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -676,12 +619,12 @@ export const AIAssistantPage: React.FC = () => {
                       <div
                         style={{
                           padding: '0.65rem',
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: 'var(--bg-main)',
                           borderRadius: 'var(--radius-sm)',
                           border: '1px solid var(--border-color)',
                         }}
                       >
-                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: '#D97706', marginBottom: '0.35rem' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--color-warning)', marginBottom: '0.35rem' }}>
                           3. Eradication Steps
                         </div>
                         <ul style={{ margin: 0, paddingLeft: '1rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -695,12 +638,12 @@ export const AIAssistantPage: React.FC = () => {
                       <div
                         style={{
                           padding: '0.65rem',
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: 'var(--bg-main)',
                           borderRadius: 'var(--radius-sm)',
                           border: '1px solid var(--border-color)',
                         }}
                       >
-                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: '#16A34A', marginBottom: '0.35rem' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--color-success)', marginBottom: '0.35rem' }}>
                           4. Recovery Checklist
                         </div>
                         <ul style={{ margin: 0, paddingLeft: '1rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -752,10 +695,10 @@ export const AIAssistantPage: React.FC = () => {
                               style={{
                                 fontSize: '0.75rem',
                                 padding: '0.2rem 0.5rem',
-                                backgroundColor: '#FEF2F2',
-                                color: '#991B1B',
+                                backgroundColor: 'var(--color-danger-bg)',
+                                color: 'var(--color-danger-text)',
                                 borderRadius: 'var(--radius-sm)',
-                                border: '1px solid #FECACA',
+                                border: '1px solid var(--color-danger-border)',
                               }}
                             >
                               🚨 {ioc.type.toUpperCase()}: {ioc.value} (Score: {ioc.threat_score})
@@ -811,7 +754,7 @@ export const AIAssistantPage: React.FC = () => {
                     width: '32px',
                     height: '32px',
                     borderRadius: '50%',
-                    backgroundColor: '#EFF6FF',
+                    backgroundColor: 'var(--color-primary-light)',
                     color: 'var(--color-primary)',
                     display: 'flex',
                     alignItems: 'center',
@@ -819,7 +762,7 @@ export const AIAssistantPage: React.FC = () => {
                     flexShrink: 0,
                     fontWeight: 700,
                     fontSize: '0.75rem',
-                    border: '1px solid #BFDBFE',
+                    border: '1px solid var(--color-primary-border)',
                   }}
                 >
                   R
@@ -841,7 +784,7 @@ export const AIAssistantPage: React.FC = () => {
           style={{
             padding: '0.65rem 1.25rem',
             borderTop: '1px solid var(--border-color)',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: 'var(--bg-main)',
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
@@ -887,7 +830,7 @@ export const AIAssistantPage: React.FC = () => {
           style={{
             padding: '1rem 1.25rem',
             borderTop: '1px solid var(--border-color)',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: 'var(--bg-main)',
             display: 'flex',
             gap: '0.75rem',
           }}

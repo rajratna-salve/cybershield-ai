@@ -33,6 +33,11 @@ import type {
   UserCreatePayload,
   UserUpdatePayload,
   UserPasswordResetPayload,
+  ForgotPasswordPayload,
+  ResetPasswordWithTokenPayload,
+  AcceptInvitePayload,
+  ActionTokenMessageResponse,
+  InvitationDispatchResponse,
   UserQueryParams,
   DetectionRuleCreatePayload,
   DetectionRuleUpdatePayload,
@@ -728,6 +733,55 @@ export const api = {
         signal,
       }
     );
+  },
+
+  async sendUserInvitation(
+    userId: string,
+    signal?: AbortSignal
+  ): Promise<InvitationDispatchResponse> {
+    return request<InvitationDispatchResponse>(
+      `/api/users/${encodeURIComponent(userId)}/send-invite`,
+      {
+        method: 'POST',
+        signal,
+      }
+    );
+  },
+
+  async forgotPassword(
+    payload: ForgotPasswordPayload,
+    signal?: AbortSignal
+  ): Promise<ActionTokenMessageResponse> {
+    return request<ActionTokenMessageResponse>('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  async resetPasswordWithToken(
+    payload: ResetPasswordWithTokenPayload,
+    signal?: AbortSignal
+  ): Promise<ActionTokenMessageResponse> {
+    return request<ActionTokenMessageResponse>('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  async acceptInvite(
+    payload: AcceptInvitePayload,
+    signal?: AbortSignal
+  ): Promise<ActionTokenMessageResponse> {
+    return request<ActionTokenMessageResponse>('/api/auth/accept-invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
   },
 
   /**

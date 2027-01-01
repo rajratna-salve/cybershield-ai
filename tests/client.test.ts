@@ -11,6 +11,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import {
+  THEME_STORAGE_KEY,
+  createThemeStore,
+  normalizeThemePreference,
+  resolveTheme,
+  type MediaQueryListLike,
+  type ThemeRootPort,
+  type ThemeStoragePort,
+} from '../src/context/themeStore.ts';
+
 // Test mapping logic and error classes
 import {
   mapSecurityEvent,
@@ -1269,8 +1279,8 @@ test('M3-A: normalizeIncidentStatus and mapIncident normalize false-positive to 
   assert.equal(formatIncidentStatusLabel('false-positive'), 'FALSE POSITIVE');
   assert.equal(formatIncidentStatusLabel('false_positive'), 'FALSE POSITIVE');
   assert.deepEqual(getIncidentStatusBadgeStyle('false_positive'), {
-    backgroundColor: '#F1F5F9',
-    color: '#475569',
+    backgroundColor: 'var(--bg-hover)',
+    color: 'var(--text-secondary)',
   });
 
   const legacyIncident: IncidentApiResponse = {
@@ -1818,6 +1828,128 @@ test('L1: AuditLogsPage queries unified search param and protects against stale 
   assert.match(pageSource, /search:\s*trimmed\s*\?\s*trimmed\s*:\s*undefined/);
   assert.match(pageSource, /requestSeqRef/);
   assert.match(pageSource, /Search action, operator, or target\.\.\./);
+});
+
+test('Phase 1 Theme Foundation: default, saved light/dark, system, invalid fallback, persistence, and OS change listener', () => {
+  const createMemoryStorage = (initial?: Record<string, string>): ThemeStoragePort & { data: Record<string, string> } => {
+    const data: Record<string, string> = { ...(initial || {}) };
+    return {
+      data,
+      getItem: (key) => (Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null),
+      setItem: (key, value) => {
+        data[key] = value;
+      },
+    };
+  };
+
+  const createMockMedia = (initialDark: boolean) => {
+    const listeners = new Set<() => void>();
+    const mql: MediaQueryListLike = {
+      matches: initialDark,
+      addEventListener: (_type, listener) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type, listener) => {
+        listeners.delete(listener);
+      },
+    };
+    return {
+      matchMedia: () => mql,
+      setDark: (dark: boolean) => {
+        mql.matches = dark;
+        for (const listener of listeners) listener();
+      },
+      listenerCount: () => listeners.size,
+    };
+  };
+
+  const createMockRoot = (): ThemeRootPort & { attrs: Record<string, string>; style: { colorScheme?: string } } => {
+    const attrs: Record<string, string> = {};
+    return {
+      attrs,
+      style: {},
+      setAttribute: (name, value) => {
+        attrs[name] = value;
+      },
+    };
+  };
+
+  // Pure helpers
+  assert.equal(normalizeThemePreference('light'), 'light');
+  assert.equal(normalizeThemePreference('dark'), 'dark');
+  assert.equal(normalizeThemePreference('system'), 'system');
+  assert.equal(normalizeThemePreference('invalid-value'), 'system');
+  assert.equal(normalizeThemePreference(null), 'system');
+  assert.equal(resolveTheme('system', true), 'dark');
+  assert.equal(resolveTheme('system', false), 'light');
+  assert.equal(resolveTheme('light', true), 'light');
+  assert.equal(resolveTheme('dark', false), 'dark');
+
+  // 1. Default theme resolution follows system preference when unset
+  const storage1 = createMemoryStorage();
+  const media1 = createMockMedia(false);
+  const root1 = createMockRoot();
+  const store1 = createThemeStore({ storage: storage1, matchMedia: media1.matchMedia, root: root1 });
+  assert.deepEqual(store1.getSnapshot(), { preference: 'system', resolvedTheme: 'light' });
+  assert.equal(root1.attrs['data-theme'], 'light');
+  assert.equal(root1.style.colorScheme, 'light');
+
+  // 2. Reacts to OS theme changes while in system mode
+  const detach1 = store1.attachSystemListener();
+  let notifications = 0;
+  const unsubscribe1 = store1.subscribe(() => {
+    notifications += 1;
+  });
+  media1.setDark(true);
+  assert.deepEqual(store1.getSnapshot(), { preference: 'system', resolvedTheme: 'dark' });
+  assert.equal(root1.attrs['data-theme'], 'dark');
+  assert.equal(root1.style.colorScheme, 'dark');
+  assert.equal(notifications, 1);
+
+  // 3. Explicit preference persists to localStorage and ignores OS changes
+  store1.setPreference('light');
+  assert.equal(storage1.data[THEME_STORAGE_KEY], 'light');
+  assert.deepEqual(store1.getSnapshot(), { preference: 'light', resolvedTheme: 'light' });
+  assert.equal(root1.attrs['data-theme'], 'light');
+  const countBeforeOsFlip = notifications;
+  media1.setDark(false);
+  media1.setDark(true);
+  assert.equal(store1.getSnapshot().resolvedTheme, 'light');
+  assert.equal(notifications, countBeforeOsFlip);
+
+  unsubscribe1();
+  detach1();
+  assert.equal(media1.listenerCount(), 0);
+
+  // 4. Saved dark preference restores immediately
+  const storage2 = createMemoryStorage({ [THEME_STORAGE_KEY]: 'dark' });
+  const root2 = createMockRoot();
+  const store2 = createThemeStore({ storage: storage2, matchMedia: createMockMedia(false).matchMedia, root: root2 });
+  assert.deepEqual(store2.getSnapshot(), { preference: 'dark', resolvedTheme: 'dark' });
+  assert.equal(root2.attrs['data-theme'], 'dark');
+
+  // 5. Invalid localStorage value falls back safely to system
+  const storage3 = createMemoryStorage({ [THEME_STORAGE_KEY]: 'midnight-neon' });
+  const root3 = createMockRoot();
+  const store3 = createThemeStore({ storage: storage3, matchMedia: createMockMedia(true).matchMedia, root: root3 });
+  assert.deepEqual(store3.getSnapshot(), { preference: 'system', resolvedTheme: 'dark' });
+  assert.equal(root3.attrs['data-theme'], 'dark');
+
+  // 6. Unavailable/throwing storage falls back cleanly without throwing
+  const brokenStorage: ThemeStoragePort = {
+    getItem: () => {
+      throw new Error('SecurityError');
+    },
+    setItem: () => {
+      throw new Error('QuotaExceededError');
+    },
+  };
+  const root4 = createMockRoot();
+  const store4 = createThemeStore({ storage: brokenStorage, matchMedia: createMockMedia(false).matchMedia, root: root4 });
+  assert.deepEqual(store4.getSnapshot(), { preference: 'system', resolvedTheme: 'light' });
+  store4.setPreference('dark');
+  assert.deepEqual(store4.getSnapshot(), { preference: 'dark', resolvedTheme: 'dark' });
+  assert.equal(root4.attrs['data-theme'], 'dark');
 });
 
 test('AI analysis response schema structure validation', () => {

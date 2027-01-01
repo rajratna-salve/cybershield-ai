@@ -75,18 +75,18 @@ export function getIncidentStatusBadgeStyle(status: string): {
 } {
   const normalized = status.trim().toLowerCase().replace(/-/g, '_');
   if (normalized === 'investigating') {
-    return { backgroundColor: '#EFF6FF', color: 'var(--color-primary)' };
+    return { backgroundColor: 'var(--color-primary-light)', color: 'var(--color-primary)' };
   }
   if (normalized === 'contained') {
-    return { backgroundColor: '#F5F3FF', color: '#7C3AED' };
+    return { backgroundColor: 'var(--accent-indigo-bg)', color: 'var(--accent-indigo)' };
   }
   if (normalized === 'resolved') {
-    return { backgroundColor: '#F0FDF4', color: '#16A34A' };
+    return { backgroundColor: 'var(--color-success-bg)', color: 'var(--color-success)' };
   }
   if (normalized === 'false_positive') {
-    return { backgroundColor: '#F1F5F9', color: '#475569' };
+    return { backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)' };
   }
-  return { backgroundColor: '#FEF3C7', color: 'var(--severity-medium)' };
+  return { backgroundColor: 'var(--color-warning-bg)', color: 'var(--severity-medium)' };
 }
 
 export function deriveOverviewIncidentMetrics(

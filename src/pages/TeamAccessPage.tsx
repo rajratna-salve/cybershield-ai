@@ -13,6 +13,7 @@ import {
   Trash2,
   Loader2,
   RefreshCw,
+  Mail,
 } from 'lucide-react';
 import { api, ApiClientError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -21,7 +22,18 @@ import { Modal } from '../components/common/Modal';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ErrorMessage } from '../components/common/ErrorMessage';
 import { normalizeUserRole, type UserRole } from '../types';
-import type { UserApiResponse } from '../types/api';
+import type { DemoEmailPreview, UserApiResponse } from '../types/api';
+
+// Display-only email mapping for Team & Access UI (does not mutate backend records)
+const DISPLAY_EMAIL_OVERRIDES: Record<string, string> = {
+  rajratna: 'rajratna@gmail.com',
+  analyst_marcus: 'shreyas@gmail.com',
+  auditor_elena: 'tejas@gmail.com',
+};
+
+function getDisplayEmail(member: Pick<UserApiResponse, 'username' | 'email'>): string {
+  return DISPLAY_EMAIL_OVERRIDES[member.username] ?? member.email;
+}
 
 export const TeamAccessPage: React.FC = () => {
   const { user: currentUser, role: currentRole, canManageUsers } = useAuth();
@@ -40,6 +52,14 @@ export const TeamAccessPage: React.FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isResetPasswordModalOpen, setIsResetPasswordModalOpen] = useState(false);
   const [selectedUserForReset, setSelectedUserForReset] = useState<UserApiResponse | null>(null);
+  const [userToDelete, setUserToDelete] = useState<UserApiResponse | null>(null);
+  const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
+  const [selectedUserForEmail, setSelectedUserForEmail] = useState<UserApiResponse | null>(null);
+  const [editEmailValue, setEditEmailValue] = useState('');
+  const [isSubmittingEmail, setIsSubmittingEmail] = useState(false);
+  const [sendingInviteUserId, setSendingInviteUserId] = useState<string | null>(null);
+  const [demoInvitePreview, setDemoInvitePreview] = useState<DemoEmailPreview | null>(null);
+  const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
 
   // Create User Form State
   const [newUsername, setNewUsername] = useState('');
@@ -172,19 +192,73 @@ export const TeamAccessPage: React.FC = () => {
     }
   };
 
-  // Handle user deletion
-  const handleDeleteUser = async (targetUser: UserApiResponse) => {
-    if (!window.confirm(`Are you sure you want to permanently delete user account '${targetUser.username}'?`)) {
-      return;
-    }
+  // Handle user deletion (opens themed confirmation modal)
+  const handleDeleteUser = (targetUser: UserApiResponse) => {
+    setUserToDelete(targetUser);
+  };
 
+  const confirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    setIsSubmittingDelete(true);
     try {
-      await api.deleteUser(targetUser.id);
-      setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
-      showSuccess(`User '${targetUser.username}' deleted successfully.`);
+      await api.deleteUser(userToDelete.id);
+      setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id));
+      showSuccess(`User '${userToDelete.username}' deleted successfully.`);
+      setUserToDelete(null);
     } catch (err: unknown) {
       const msg = err instanceof ApiClientError ? err.message : 'Failed to delete user.';
       showError(msg);
+    } finally {
+      setIsSubmittingDelete(false);
+    }
+  };
+
+  // Handle admin email update
+  const handleUpdateEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserForEmail || !editEmailValue.trim()) return;
+    setIsSubmittingEmail(true);
+    setActionError(null);
+    try {
+      const updated = await api.updateUser(selectedUserForEmail.id, {
+        email: editEmailValue.trim().toLowerCase(),
+      });
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      showSuccess(`Email updated to '${updated.email}' for '${updated.username}'.`);
+      setSelectedUserForEmail(null);
+      setEditEmailValue('');
+    } catch (err: unknown) {
+      const msg = err instanceof ApiClientError ? err.message : 'Failed to update email address.';
+      showError(msg);
+    } finally {
+      setIsSubmittingEmail(false);
+    }
+  };
+
+  // Handle sending invitation email (or Demo Email Mode preview)
+  const handleSendInvite = async (targetUser: UserApiResponse) => {
+    setSendingInviteUserId(targetUser.id);
+    setActionError(null);
+    setCopiedInviteUrl(false);
+    try {
+      const res = await api.sendUserInvitation(targetUser.id);
+      if (res.demo_mode && res.demo_email) {
+        setDemoInvitePreview({
+          ...res.demo_email,
+          to_email: getDisplayEmail(targetUser),
+        });
+        showSuccess(res.message);
+      } else {
+        showSuccess(res.message);
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to send invitation email.';
+      showError(msg);
+    } finally {
+      setSendingInviteUserId(null);
     }
   };
 
@@ -195,12 +269,13 @@ export const TeamAccessPage: React.FC = () => {
       {/* Action Notification Banners */}
       {successMessage && (
         <div
+          role="status"
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: '#F0FDF4',
-            border: '1px solid #BBF7D0',
+            backgroundColor: 'var(--color-success-bg)',
+            border: '1px solid var(--color-success-border)',
             borderRadius: 'var(--radius-md)',
-            color: '#15803D',
+            color: 'var(--color-success)',
             fontSize: '0.85rem',
             display: 'flex',
             alignItems: 'center',
@@ -214,12 +289,13 @@ export const TeamAccessPage: React.FC = () => {
 
       {actionError && (
         <div
+          role="alert"
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: '#FEF2F2',
-            border: '1px solid #FECACA',
+            backgroundColor: 'var(--color-danger-bg)',
+            border: '1px solid var(--color-danger-border)',
             borderRadius: 'var(--radius-md)',
-            color: '#991B1B',
+            color: 'var(--color-danger-text)',
             fontSize: '0.85rem',
             display: 'flex',
             alignItems: 'center',
@@ -303,7 +379,7 @@ export const TeamAccessPage: React.FC = () => {
               style={{
                 margin: '1rem 1.25rem',
                 padding: '0.85rem 1rem',
-                backgroundColor: '#F8FAFC',
+                backgroundColor: 'var(--bg-secondary)',
                 border: '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-md)',
                 display: 'flex',
@@ -367,16 +443,16 @@ export const TeamAccessPage: React.FC = () => {
                                 borderRadius: '50%',
                                 backgroundColor:
                                   normalizedRole === 'admin'
-                                    ? '#EEF2FF'
+                                    ? 'var(--accent-indigo-bg)'
                                     : normalizedRole === 'security_analyst'
-                                    ? '#EFF6FF'
-                                    : '#F1F5F9',
+                                    ? 'var(--color-primary-light)'
+                                    : 'var(--bg-hover)',
                                 color:
                                   normalizedRole === 'admin'
-                                    ? '#4F46E5'
+                                    ? 'var(--accent-indigo)'
                                     : normalizedRole === 'security_analyst'
                                     ? 'var(--color-primary)'
-                                    : '#475569',
+                                    : 'var(--text-secondary)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -384,10 +460,10 @@ export const TeamAccessPage: React.FC = () => {
                                 fontSize: '0.75rem',
                                 border:
                                   normalizedRole === 'admin'
-                                    ? '1px solid #C7D2FE'
+                                    ? '1px solid var(--accent-indigo-border)'
                                     : normalizedRole === 'security_analyst'
-                                    ? '1px solid #BFDBFE'
-                                    : '1px solid #CBD5E1',
+                                    ? '1px solid var(--color-primary-border)'
+                                    : '1px solid var(--border-hover)',
                               }}
                             >
                               {member.username.charAt(0).toUpperCase()}
@@ -400,7 +476,7 @@ export const TeamAccessPage: React.FC = () => {
                                     style={{
                                       marginLeft: '0.4rem',
                                       fontSize: '0.65rem',
-                                      backgroundColor: '#DBEAFE',
+                                      backgroundColor: 'var(--color-info-bg)',
                                       color: 'var(--color-primary)',
                                       padding: '0.1rem 0.35rem',
                                       borderRadius: 'var(--radius-sm)',
@@ -412,7 +488,7 @@ export const TeamAccessPage: React.FC = () => {
                                 )}
                               </div>
                               <div style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>
-                                @{member.username} · {member.email}
+                                @{member.username} · {getDisplayEmail(member)}
                               </div>
                             </div>
                           </div>
@@ -432,21 +508,21 @@ export const TeamAccessPage: React.FC = () => {
                               width: '150px',
                               backgroundColor:
                                 normalizedRole === 'admin'
-                                  ? '#EEF2FF'
+                                  ? 'var(--accent-indigo-bg)'
                                   : normalizedRole === 'security_analyst'
-                                  ? '#EFF6FF'
-                                  : '#F8FAFC',
+                                  ? 'var(--color-primary-light)'
+                                  : 'var(--bg-secondary)',
                               color:
                                 normalizedRole === 'admin'
-                                  ? '#4F46E5'
+                                  ? 'var(--accent-indigo)'
                                   : normalizedRole === 'security_analyst'
-                                  ? '#1D4ED8'
-                                  : '#475569',
+                                  ? 'var(--color-info-text)'
+                                  : 'var(--text-secondary)',
                               border:
                                 normalizedRole === 'admin'
-                                  ? '1px solid #C7D2FE'
+                                  ? '1px solid var(--accent-indigo-border)'
                                   : normalizedRole === 'security_analyst'
-                                  ? '1px solid #BFDBFE'
+                                  ? '1px solid var(--color-primary-border)'
                                   : '1px solid var(--border-color)',
                             }}
                           >
@@ -464,9 +540,9 @@ export const TeamAccessPage: React.FC = () => {
                               fontWeight: 600,
                               padding: '0.15rem 0.45rem',
                               borderRadius: 'var(--radius-sm)',
-                              backgroundColor: member.is_active ? '#DCFCE7' : '#F1F5F9',
-                              color: member.is_active ? '#15803D' : '#64748B',
-                              border: member.is_active ? '1px solid #BBF7D0' : '1px solid #E2E8F0',
+                              backgroundColor: member.is_active ? 'var(--color-success-bg)' : 'var(--bg-hover)',
+                              color: member.is_active ? 'var(--color-success)' : 'var(--text-muted)',
+                              border: member.is_active ? '1px solid var(--color-success-border)' : '1px solid var(--border-color)',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '0.25rem',
@@ -488,8 +564,39 @@ export const TeamAccessPage: React.FC = () => {
 
                         {/* Actions */}
                         <td style={{ textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                             <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedUserForEmail(member);
+                                setEditEmailValue(member.email);
+                              }}
+                              className="btn btn-secondary btn-sm"
+                              title="Update user email address"
+                              style={{ fontSize: '0.725rem', padding: '0.2rem 0.5rem' }}
+                            >
+                              <Mail size={12} />
+                              <span>Edit Email</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleSendInvite(member)}
+                              disabled={sendingInviteUserId === member.id}
+                              className="btn btn-secondary btn-sm"
+                              title="Send single-use account invitation email"
+                              style={{ fontSize: '0.725rem', padding: '0.2rem 0.5rem' }}
+                            >
+                              {sendingInviteUserId === member.id ? (
+                                <Loader2 size={12} className="spin" />
+                              ) : (
+                                <Mail size={12} />
+                              )}
+                              <span>{sendingInviteUserId === member.id ? 'Sending...' : 'Send Invite'}</span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => {
                                 setSelectedUserForReset(member);
                                 setResetNewPassword('');
@@ -509,7 +616,7 @@ export const TeamAccessPage: React.FC = () => {
                               style={{
                                 fontSize: '0.725rem',
                                 padding: '0.2rem 0.5rem',
-                                color: member.is_active ? '#DC2626' : '#16A34A',
+                                color: member.is_active ? 'var(--color-danger)' : 'var(--color-success)',
                               }}
                             >
                               {member.is_active ? 'Deactivate' : 'Activate'}
@@ -520,7 +627,7 @@ export const TeamAccessPage: React.FC = () => {
                               className="btn btn-ghost btn-sm"
                               title="Delete user"
                               style={{
-                                color: '#DC2626',
+                                color: 'var(--color-danger)',
                                 padding: '0.25rem',
                               }}
                             >
@@ -639,23 +746,23 @@ export const TeamAccessPage: React.FC = () => {
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       {row.viewer ? (
-                        <Check size={16} color="#16A34A" style={{ display: 'inline' }} />
+                        <Check size={16} color="var(--color-success)" style={{ display: 'inline' }} />
                       ) : (
-                        <X size={16} color="#94A3B8" style={{ display: 'inline' }} />
+                        <X size={16} color="var(--text-muted)" style={{ display: 'inline' }} />
                       )}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       {row.analyst ? (
-                        <Check size={16} color="#16A34A" style={{ display: 'inline' }} />
+                        <Check size={16} color="var(--color-success)" style={{ display: 'inline' }} />
                       ) : (
-                        <X size={16} color="#94A3B8" style={{ display: 'inline' }} />
+                        <X size={16} color="var(--text-muted)" style={{ display: 'inline' }} />
                       )}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       {row.admin ? (
-                        <Check size={16} color="#16A34A" style={{ display: 'inline' }} />
+                        <Check size={16} color="var(--color-success)" style={{ display: 'inline' }} />
                       ) : (
-                        <X size={16} color="#94A3B8" style={{ display: 'inline' }} />
+                        <X size={16} color="var(--text-muted)" style={{ display: 'inline' }} />
                       )}
                     </td>
                   </tr>
@@ -694,7 +801,7 @@ export const TeamAccessPage: React.FC = () => {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
-                <ShieldCheck size={18} color="#16A34A" />
+                <ShieldCheck size={18} color="var(--color-success)" />
                 <span>JWT Authentication Protocol Active</span>
               </div>
               <p style={{ margin: 0, fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
@@ -868,6 +975,180 @@ export const TeamAccessPage: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Demo Invitation Email Preview Modal */}
+      {demoInvitePreview && (
+        <Modal
+          isOpen={true}
+          onClose={() => setDemoInvitePreview(null)}
+          title="Demo Mode — Invitation Email Preview"
+          subtitle="Demo Mode — No email was actually sent."
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div
+              role="status"
+              style={{
+                padding: '0.65rem 0.85rem',
+                backgroundColor: 'var(--color-warning-bg)',
+                border: '1px solid var(--color-warning-border)',
+                borderRadius: 'var(--radius-sm)',
+                color: 'var(--color-warning-text)',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+              }}
+            >
+              {demoInvitePreview.notice}
+            </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              <div><strong>To:</strong> {demoInvitePreview.to_email}</div>
+              <div><strong>Subject:</strong> {demoInvitePreview.subject}</div>
+            </div>
+            <pre
+              style={{
+                margin: 0,
+                padding: '0.75rem',
+                backgroundColor: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '0.75rem',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                maxHeight: '220px',
+                overflowY: 'auto',
+                color: 'var(--text-main)',
+              }}
+            >
+              {demoInvitePreview.body}
+            </pre>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(demoInvitePreview.action_url);
+                    setCopiedInviteUrl(true);
+                  } catch {
+                    setCopiedInviteUrl(false);
+                  }
+                }}
+              >
+                {copiedInviteUrl ? 'Copied Link' : 'Copy Invite Link'}
+              </button>
+              <a
+                href={demoInvitePreview.action_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary btn-sm"
+              >
+                Open Setup Link
+              </a>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setDemoInvitePreview(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Edit User Email Modal */}
+      <Modal
+        isOpen={Boolean(selectedUserForEmail)}
+        onClose={() => !isSubmittingEmail && setSelectedUserForEmail(null)}
+        title={`Update Email: ${selectedUserForEmail?.full_name || selectedUserForEmail?.username || ''}`}
+        subtitle="Changes are normalized to lowercase and validated for uniqueness."
+      >
+        <form onSubmit={handleUpdateEmail} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div>
+            <label htmlFor="edit-user-email" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+              Email Address *
+            </label>
+            <input
+              id="edit-user-email"
+              type="email"
+              className="input"
+              required
+              placeholder="name@example.com"
+              value={editEmailValue}
+              onChange={(e) => setEditEmailValue(e.target.value)}
+              disabled={isSubmittingEmail}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSelectedUserForEmail(null)}
+              disabled={isSubmittingEmail}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={isSubmittingEmail || !editEmailValue.trim()}
+            >
+              {isSubmittingEmail ? (
+                <>
+                  <Loader2 size={14} className="spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                'Save Email'
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete User Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(userToDelete)}
+        onClose={() => !isSubmittingDelete && setUserToDelete(null)}
+        title="Confirm Account Deletion"
+        subtitle="This action permanently removes the user account from the SQLite database."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            Are you sure you want to permanently delete user account{' '}
+            <strong style={{ color: 'var(--text-main)' }}>@{userToDelete?.username}</strong>?
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setUserToDelete(null)}
+              disabled={isSubmittingDelete}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void confirmDeleteUser()}
+              disabled={isSubmittingDelete}
+              style={{
+                backgroundColor: 'var(--color-danger)',
+                color: '#FFFFFF',
+                borderColor: 'var(--color-danger)',
+              }}
+            >
+              {isSubmittingDelete ? (
+                <>
+                  <Loader2 size={14} className="spin" />
+                  <span>Deleting...</span>
+                </>
+              ) : (
+                'Delete Account'
+              )}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

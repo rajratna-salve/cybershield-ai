@@ -445,7 +445,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                   alignItems: 'center',
                   gap: '0.35rem',
                   fontWeight: 600,
-                  color: '#059669',
+                  color: 'var(--color-emerald)',
                 }}
               >
                 <span
@@ -582,9 +582,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 style={{
                   padding: '1rem',
                   borderRadius: 'var(--radius-md)',
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid #FECACA',
-                  color: '#991B1B',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
+                  color: 'var(--color-danger-text)',
                   fontSize: '0.825rem',
                 }}
               >
@@ -604,45 +604,45 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                   id: 'new',
                   label: 'New Queue',
                   count: incidentMetrics.newCount ?? 0,
-                  color: '#DC2626',
-                  bgColor: '#FEF2F2',
-                  borderColor: '#FECACA',
+                  color: 'var(--color-danger)',
+                  bgColor: 'var(--color-danger-bg)',
+                  borderColor: 'var(--color-danger-border)',
                   desc: 'Awaiting analyst triage',
                 },
                 {
                   id: 'investigating',
                   label: 'Investigating',
                   count: incidentMetrics.investigatingCount ?? 0,
-                  color: '#2563EB',
-                  bgColor: '#EFF6FF',
-                  borderColor: '#BFDBFE',
+                  color: 'var(--color-primary)',
+                  bgColor: 'var(--color-primary-light)',
+                  borderColor: 'var(--color-primary-border)',
                   desc: 'Forensics in progress',
                 },
                 {
                   id: 'contained',
                   label: 'Contained',
                   count: incidentMetrics.containedCount ?? 0,
-                  color: '#7C3AED',
-                  bgColor: '#F5F3FF',
-                  borderColor: '#DDD6FE',
+                  color: 'var(--accent-indigo)',
+                  bgColor: 'var(--accent-indigo-bg)',
+                  borderColor: 'var(--accent-indigo-border)',
                   desc: 'Threat perimeter isolated',
                 },
                 {
                   id: 'resolved',
                   label: 'Resolved',
                   count: incidentMetrics.resolvedOnlyCount ?? 0,
-                  color: '#16A34A',
-                  bgColor: '#F0FDF4',
-                  borderColor: '#BBF7D0',
+                  color: 'var(--color-success)',
+                  bgColor: 'var(--color-success-bg)',
+                  borderColor: 'var(--color-success-border)',
                   desc: 'Remediated & verified',
                 },
                 {
                   id: 'false_positive',
                   label: 'False Positive',
                   count: incidentMetrics.falsePositiveCount ?? 0,
-                  color: '#475569',
-                  bgColor: '#F1F5F9',
-                  borderColor: '#CBD5E1',
+                  color: 'var(--text-secondary)',
+                  bgColor: 'var(--bg-hover)',
+                  borderColor: 'var(--border-hover)',
                   desc: 'Audited & dismissed',
                 },
               ].map((stage) => {
@@ -802,9 +802,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       gap: '0.75rem',
                       padding: '1.25rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: '#FEF2F2',
-                      border: '1px solid #FECACA',
-                      color: '#991B1B',
+                      backgroundColor: 'var(--color-danger-bg)',
+                      border: '1px solid var(--color-danger-border)',
+                      color: 'var(--color-danger-text)',
                       textAlign: 'center',
                       fontSize: '0.825rem',
                     }}
@@ -866,12 +866,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                      <XAxis dataKey="time" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                      <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} allowDecimals={false} />
+                      <XAxis dataKey="time" stroke="var(--chart-axis)" fontSize={11} tickLine={false} />
+                      <YAxis stroke="var(--chart-axis)" fontSize={11} tickLine={false} allowDecimals={false} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: '#FFFFFF',
-                          border: '1px solid #E2E8F0',
+                          backgroundColor: 'var(--bg-main)',
+                          border: '1px solid var(--border-color)',
                           borderRadius: '8px',
                           boxShadow: 'var(--shadow-md)',
                           fontSize: '12px',
@@ -931,12 +931,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     margin={{ top: 15, right: 10, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                    <XAxis dataKey="severity" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} allowDecimals={false} />
+                    <XAxis dataKey="severity" stroke="var(--chart-axis)" fontSize={11} tickLine={false} />
+                    <YAxis stroke="var(--chart-axis)" fontSize={11} tickLine={false} allowDecimals={false} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid #E2E8F0',
+                        backgroundColor: 'var(--bg-main)',
+                        border: '1px solid var(--border-color)',
                         borderRadius: '8px',
                         boxShadow: 'var(--shadow-md)',
                         fontSize: '12px',
@@ -1191,7 +1191,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       padding: '0.85rem',
                       borderRadius: 'var(--radius-md)',
                       border: '1px solid var(--border-color)',
-                      backgroundColor: '#FFFFFF',
+                      backgroundColor: 'var(--bg-main)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.45rem',
@@ -1328,8 +1328,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       justifyContent: 'space-between',
                       padding: '0.65rem 0.85rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: gatewayHealth.dbHealthy ? '#F0FDF4' : '#FFFBEB',
-                      border: gatewayHealth.dbHealthy ? '1px solid #DCFCE7' : '1px solid #FDE68A',
+                      backgroundColor: gatewayHealth.dbHealthy ? 'var(--color-success-bg)' : 'var(--color-warning-bg)',
+                      border: gatewayHealth.dbHealthy ? '1px solid var(--color-success-border)' : '1px solid var(--color-warning-border)',
                     }}
                   >
                     <div>
@@ -1337,7 +1337,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         style={{
                           fontSize: '0.825rem',
                           fontWeight: 600,
-                          color: gatewayHealth.dbHealthy ? '#166534' : '#92400E',
+                          color: gatewayHealth.dbHealthy ? 'var(--color-success-text)' : 'var(--color-warning-text)',
                         }}
                       >
                         Core API Gateway ({gatewayHealth.appName})
@@ -1345,7 +1345,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       <div
                         style={{
                           fontSize: '0.725rem',
-                          color: gatewayHealth.dbHealthy ? '#15803D' : '#B45309',
+                          color: gatewayHealth.dbHealthy ? 'var(--color-success)' : 'var(--color-warning-text)',
                         }}
                       >
                         API: {gatewayHealth.apiStatusLabel} · Database: {gatewayHealth.databaseStatusLabel} · Env: {gatewayHealth.environment}
@@ -1357,7 +1357,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         style={{
                           fontSize: '0.775rem',
                           fontWeight: 700,
-                          color: gatewayHealth.dbHealthy ? '#16A34A' : '#D97706',
+                          color: gatewayHealth.dbHealthy ? 'var(--color-success)' : 'var(--color-warning)',
                         }}
                       >
                         v{gatewayHealth.version}
@@ -1376,9 +1376,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       justifyContent: 'space-between',
                       padding: '0.65rem 0.85rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: '#FEF2F2',
-                      border: '1px solid #FECACA',
-                      color: '#991B1B',
+                      backgroundColor: 'var(--color-danger-bg)',
+                      border: '1px solid var(--color-danger-border)',
+                      color: 'var(--color-danger-text)',
                     }}
                   >
                     <div>
@@ -1460,7 +1460,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                   style={{
                     padding: '0.65rem 0.85rem',
                     borderRadius: 'var(--radius-md)',
-                    backgroundColor: '#F8FAFC',
+                    backgroundColor: 'var(--bg-secondary)',
                     border: '1px dashed var(--border-color)',
                     fontSize: '0.75rem',
                     color: 'var(--text-secondary)',
@@ -1473,7 +1473,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
             </div>
 
             {/* AI Copilot Investigation Assistant Preview */}
-            <div className="card" style={{ borderColor: '#BFDBFE', backgroundColor: '#F8FAFC' }}>
+            <div className="card" style={{ borderColor: 'var(--color-primary-border)', backgroundColor: 'var(--bg-secondary)' }}>
               <div className="card-header">
                 <div>
                   <div className="card-title" style={{ color: 'var(--color-primary)' }}>
@@ -1505,7 +1505,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     onChange={(e) => setQuickPrompt(e.target.value)}
                     disabled={isAiLoading}
                     maxLength={500}
-                    style={{ backgroundColor: '#FFFFFF' }}
+                    style={{ backgroundColor: 'var(--bg-main)' }}
                   />
                   <button
                     type="submit"
@@ -1523,7 +1523,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                       padding: '0.75rem',
                       fontSize: '0.8rem',
                       color: 'var(--text-secondary)',
-                      backgroundColor: '#FFFFFF',
+                      backgroundColor: 'var(--bg-main)',
                       borderRadius: 'var(--radius-md)',
                       border: '1px solid var(--border-color)',
                     }}
@@ -1537,11 +1537,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     style={{
                       padding: '0.85rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: '#FEF2F2',
-                      border: '1px solid #FECACA',
+                      backgroundColor: 'var(--color-danger-bg)',
+                      border: '1px solid var(--color-danger-border)',
                       fontSize: '0.8rem',
                       lineHeight: 1.5,
-                      color: '#991B1B',
+                      color: 'var(--color-danger-text)',
                     }}
                   >
                     <strong>Backend Analysis Error:</strong> {aiError}
@@ -1553,8 +1553,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     style={{
                       padding: '0.85rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: aiResult.supported ? '#FFFFFF' : '#FFFBEB',
-                      border: aiResult.supported ? '1px solid #BFDBFE' : '1px solid #FDE68A',
+                      backgroundColor: aiResult.supported ? 'var(--bg-main)' : 'var(--color-warning-bg)',
+                      border: aiResult.supported ? '1px solid var(--color-primary-border)' : '1px solid var(--color-warning-border)',
                       fontSize: '0.8rem',
                       lineHeight: 1.5,
                       color: 'var(--text-main)',
@@ -1565,7 +1565,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: aiResult.supported ? 'var(--color-primary)' : '#B45309', textTransform: 'uppercase' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: aiResult.supported ? 'var(--color-primary)' : 'var(--color-warning-text)', textTransform: 'uppercase' }}>
                         {aiResult.supported ? aiResult.analysis_type : 'Unsupported Query'}
                       </span>
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
@@ -1604,7 +1604,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                     )}
 
                     {!aiResult.supported && aiResult.supported_topics.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', paddingTop: '0.35rem', borderTop: '1px solid #FDE68A' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', paddingTop: '0.35rem', borderTop: '1px solid var(--color-warning-border)' }}>
                         {aiResult.supported_topics.slice(0, 5).map((topic) => (
                           <button
                             key={topic}
@@ -1617,10 +1617,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                               padding: '0.22rem 0.55rem',
                               borderRadius: 'var(--radius-full)',
                               fontSize: '0.7rem',
-                              border: '1px solid #FCD34D',
-                              backgroundColor: '#FFFFFF',
+                              border: '1px solid var(--color-warning-border)',
+                              backgroundColor: 'var(--bg-main)',
                               cursor: 'pointer',
-                              color: '#92400E',
+                              color: 'var(--color-warning-text)',
                             }}
                           >
                             {topic}
@@ -1663,7 +1663,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                             borderRadius: 'var(--radius-full)',
                             fontSize: '0.725rem',
                             border: '1px solid var(--border-color)',
-                            backgroundColor: '#FFFFFF',
+                            backgroundColor: 'var(--bg-main)',
                             cursor: 'pointer',
                             color: 'var(--color-primary)',
                           }}

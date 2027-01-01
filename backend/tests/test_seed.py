@@ -37,7 +37,7 @@ from app.services.detection import DetectionEngine, compute_audit_hash
 from app.services.mitre import MitreService
 from app.services.reporting import REPORT_COMPLIANCE_AUDIT, ReportGenerator
 from app.services.simulation import SigmaExporter, SimulationEngine
-from seed import DEMO_USERNAMES, RULES_RAW, seed
+from seed import RULES_RAW, seed
 
 
 class TestSeedMappingsAndCompatibility:
@@ -121,10 +121,17 @@ class TestSeedAuditIntegrity:
             )
             assert log.verification_hash == expected
 
-        admin = db_session.execute(
-            select(User).where(User.username == "rajratna")
-        ).scalars().first()
-        assert admin is not None
+        admin = User(
+            id="usr-seed-audit-admin",
+            username="seed_audit_admin",
+            email="audit-admin@example.org",
+            hashed_password=hash_password("AuditTestPass123!"),
+            full_name="Audit Test Admin",
+            role="admin",
+            is_active=True,
+        )
+        db_session.add(admin)
+        db_session.commit()
 
         report = ReportGenerator(db_session, admin).generate(REPORT_COMPLIANCE_AUDIT, "json")
         payload = json.loads(report.content)
@@ -202,13 +209,11 @@ class TestSeedPhase10CleanupAndUserProtection:
 
         seed(db=db_session)
 
-        # Unrelated user remains intact while demo users are seeded
+        # Unrelated user remains intact and no hardcoded demo users are created
         preserved = db_session.get(User, "usr-real-custom-001")
         assert preserved is not None
         assert preserved.username == "real_soc_engineer"
 
-        for demo_name in DEMO_USERNAMES:
-            demo = db_session.execute(
-                select(User).where(User.username == demo_name)
-            ).scalars().first()
-            assert demo is not None
+        all_users = db_session.execute(select(User)).scalars().all()
+        assert len(all_users) == 1
+        assert all_users[0].id == "usr-real-custom-001"

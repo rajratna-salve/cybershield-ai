@@ -13,16 +13,18 @@ Provides administrator-only controls to manage SOC personnel accounts:
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models import AuditLog, User
 from app.schemas import (
+    InvitationDispatchResponse,
     UserCreateRequest,
     UserPasswordResetRequest,
     UserResponse,
@@ -34,8 +36,17 @@ from app.services.auth import (
     ROLE_VIEWER,
     hash_password,
     is_last_active_admin,
+    issue_account_action_token,
     normalize_role,
+    record_session_revocation,
     require_admin,
+)
+from app.services.mailer import (
+    DEMO_EMAIL_NOTICE,
+    EmailDeliveryError,
+    EmailDeliveryUnavailableError,
+    build_invitation_email,
+    send_invitation_email,
 )
 from app.services.detection import compute_audit_hash
 from app.utils import get_client_ip
@@ -80,12 +91,13 @@ def create_user(
     Administrator provisions a new user account with designated role tier.
     Enforces uniqueness, hashes password with bcrypt, and logs to audit trail.
     """
+    normalized_email = payload.email.strip().lower()
     existing_user = (
         db.execute(
             select(User).where(
                 or_(
                     User.username == payload.username,
-                    User.email == payload.email,
+                    func.lower(User.email) == normalized_email,
                 )
             )
         )
@@ -101,7 +113,7 @@ def create_user(
             )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Email '{payload.email}' is already registered.",
+            detail=f"Email '{normalized_email}' is already registered.",
         )
 
     now = datetime.now(timezone.utc)
@@ -112,7 +124,7 @@ def create_user(
     new_user = User(
         id=user_id,
         username=payload.username,
-        email=payload.email,
+        email=normalized_email,
         hashed_password=hashed_pwd,
         full_name=payload.full_name or "SOC User",
         role=target_role,
@@ -204,6 +216,26 @@ def update_user(
         target_user.full_name = payload.full_name.strip()
         changes.append("name")
 
+    if payload.email is not None:
+        normalized_email = payload.email.strip().lower()
+        conflict = (
+            db.execute(
+                select(User).where(
+                    func.lower(User.email) == normalized_email,
+                    User.id != user_id,
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Email '{normalized_email}' is already registered.",
+            )
+        target_user.email = normalized_email
+        changes.append("email")
+
     if payload.role is not None:
         new_role = normalize_role(payload.role)
         target_user.role = new_role
@@ -262,6 +294,7 @@ def reset_password(
 
     target_user.hashed_password = hash_password(payload.new_password)
     db.add(target_user)
+    record_session_revocation(db, target_user.id, requested_by=current_user.username)
 
     now = datetime.now(timezone.utc)
     operator_name = current_user.username
@@ -344,3 +377,105 @@ def delete_user(
         "status": "deleted",
         "message": f"User '{username}' deleted successfully.",
     }
+
+
+@router.post("/{user_id}/send-invite", response_model=InvitationDispatchResponse)
+def send_user_invitation(
+    user_id: str,
+    request: Request,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Administrator sends a single-use invitation email to an existing user's email address
+    so they can set their own password. Fails explicitly with 503 if SMTP is unconfigured.
+    """
+    target_user = db.get(User, user_id)
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User with ID '{user_id}' not found.",
+        )
+
+    if not settings.is_demo_email_mode and not settings.is_smtp_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email delivery is unavailable because SMTP is not configured. Configure SMTP settings in backend/.env before sending invitations.",
+        )
+
+    raw_token, token_record = issue_account_action_token(
+        db=db,
+        user_id=target_user.id,
+        purpose="invite",
+        expires_delta=timedelta(hours=settings.INVITE_TOKEN_EXPIRE_HOURS),
+        requested_by=current_user.username,
+    )
+    db.commit()
+
+    base_url = settings.FRONTEND_BASE_URL.rstrip("/")
+    invite_url = f"{base_url}/?mode=accept-invite&token={raw_token}"
+
+    demo_preview = None
+    if settings.is_demo_email_mode:
+        demo_preview = build_invitation_email(
+            to_email=target_user.email,
+            full_name=target_user.full_name,
+            role=normalize_role(target_user.role),
+            invite_url=invite_url,
+            expires_hours=settings.INVITE_TOKEN_EXPIRE_HOURS,
+        )
+    else:
+        try:
+            send_invitation_email(
+                to_email=target_user.email,
+                full_name=target_user.full_name,
+                role=normalize_role(target_user.role),
+                invite_url=invite_url,
+                expires_hours=settings.INVITE_TOKEN_EXPIRE_HOURS,
+            )
+        except EmailDeliveryUnavailableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            )
+        except EmailDeliveryError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=str(exc),
+            )
+
+    now = datetime.now(timezone.utc)
+    audit_id = str(uuid.uuid4())
+    action = (
+        f"USER_INVITE_DEMO_GENERATED:{target_user.username}"
+        if settings.is_demo_email_mode
+        else f"USER_INVITE_SENT:{target_user.username}"
+    )
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=current_user.username,
+        role=current_user.role,
+        action=action,
+        target=f"User:{target_user.id}",
+        ip_address=get_client_ip(request),
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, current_user.username, action, f"User:{target_user.id}", now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+    db.commit()
+
+    return InvitationDispatchResponse(
+        status="demo_generated" if settings.is_demo_email_mode else "sent",
+        message=(
+            DEMO_EMAIL_NOTICE
+            if settings.is_demo_email_mode
+            else f"Invitation email sent to {target_user.email}."
+        ),
+        email=target_user.email,
+        expires_at=token_record.expires_at,
+        demo_mode=settings.is_demo_email_mode,
+        demo_email=demo_preview,
+    )

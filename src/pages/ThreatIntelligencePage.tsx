@@ -104,7 +104,7 @@ export const ThreatIntelligencePage: React.FC = () => {
 
 
       {/* Instant Indicator Lookup Sandbox */}
-      <div className="card" style={{ borderColor: '#BFDBFE', backgroundColor: '#F8FAFC' }}>
+      <div className="card" style={{ borderColor: 'var(--color-primary-border)', backgroundColor: 'var(--bg-secondary)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
           <Search size={18} color="var(--color-primary)" />
           <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--color-primary)' }}>
@@ -122,7 +122,7 @@ export const ThreatIntelligencePage: React.FC = () => {
             placeholder="e.g. 185.220.101.42, telemetry-cdn-updates.top, or CVE-2024-3400..."
             value={lookupQuery}
             onChange={(e) => setLookupQuery(e.target.value)}
-            style={{ backgroundColor: '#FFFFFF' }}
+            style={{ backgroundColor: 'var(--bg-main)' }}
           />
           <button type="submit" className="btn btn-primary" disabled={isLookingUp}>
             {isLookingUp ? 'Analyzing...' : 'Analyze IOC'}
@@ -136,8 +136,8 @@ export const ThreatIntelligencePage: React.FC = () => {
               marginTop: '0.85rem',
               padding: '0.85rem',
               borderRadius: 'var(--radius-md)',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #BFDBFE',
+              backgroundColor: 'var(--bg-main)',
+              border: '1px solid var(--color-primary-border)',
               fontSize: '0.825rem',
               lineHeight: 1.5,
               color: 'var(--text-main)',
@@ -161,9 +161,9 @@ export const ThreatIntelligencePage: React.FC = () => {
               marginBottom: '1rem',
               padding: '0.75rem 1rem',
               borderRadius: 'var(--radius-md)',
-              backgroundColor: '#FEF2F2',
-              border: '1px solid #FECACA',
-              color: '#991B1B',
+              backgroundColor: 'var(--color-danger-bg)',
+              border: '1px solid var(--color-danger-border)',
+              color: 'var(--color-danger-text)',
               fontSize: '0.825rem',
               fontWeight: 600,
               display: 'flex',
@@ -181,7 +181,7 @@ export const ThreatIntelligencePage: React.FC = () => {
               onClick={() => store.clearFeedback()}
               className="btn btn-ghost btn-sm"
               aria-label="Dismiss error notification"
-              style={{ padding: '0.2rem', color: '#991B1B' }}
+              style={{ padding: '0.2rem', color: 'var(--color-danger-text)' }}
             >
               <X size={14} />
             </button>
@@ -195,9 +195,9 @@ export const ThreatIntelligencePage: React.FC = () => {
               marginBottom: '1rem',
               padding: '0.75rem 1rem',
               borderRadius: 'var(--radius-md)',
-              backgroundColor: '#F0FDF4',
-              border: '1px solid #DCFCE7',
-              color: '#166534',
+              backgroundColor: 'var(--color-success-bg)',
+              border: '1px solid var(--color-success-border)',
+              color: 'var(--color-success-text)',
               fontSize: '0.825rem',
               fontWeight: 600,
               display: 'flex',
@@ -215,7 +215,7 @@ export const ThreatIntelligencePage: React.FC = () => {
               onClick={() => store.clearFeedback()}
               className="btn btn-ghost btn-sm"
               aria-label="Dismiss confirmation notification"
-              style={{ padding: '0.2rem', color: '#166534' }}
+              style={{ padding: '0.2rem', color: 'var(--color-success-text)' }}
             >
               <X size={14} />
             </button>

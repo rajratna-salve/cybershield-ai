@@ -61,6 +61,36 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
 
+    # Account provisioning & public registration security policy
+    ALLOW_PUBLIC_REGISTRATION: bool = False
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    INVITE_TOKEN_EXPIRE_HOURS: int = 72
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
+
+    # Gmail / SMTP Email Delivery Configuration (configure locally in untracked backend/.env)
+    DEMO_EMAIL_MODE: bool = False
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_USE_TLS: bool = True
+
+    @property
+    def is_demo_email_mode(self) -> bool:
+        """Demo Email Mode is strictly forbidden in production environments."""
+        return bool(self.DEMO_EMAIL_MODE and self.ENVIRONMENT.lower() != "production")
+
+    @property
+    def is_smtp_configured(self) -> bool:
+        """Returns True only when required SMTP credentials and sender are configured."""
+        return bool(
+            self.SMTP_HOST.strip()
+            and self.SMTP_USERNAME.strip()
+            and self.SMTP_PASSWORD.strip()
+            and (self.SMTP_FROM_EMAIL.strip() or self.SMTP_USERNAME.strip())
+        )
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILES,
         env_file_encoding="utf-8",

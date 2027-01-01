@@ -10,12 +10,15 @@ import {
   ChevronRight,
   RotateCcw,
   Lock,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { api, mapAuditLog, ApiClientError } from '../api/client';
 import { DemoNotice } from '../components/common/DemoNotice';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ErrorMessage } from '../components/common/ErrorMessage';
 import { EmptyState } from '../components/common/EmptyState';
+import { Modal } from '../components/common/Modal';
 import { useAuth } from '../context/AuthContext';
 import type { AuditLogEntry } from '../types';
 
@@ -30,6 +33,19 @@ export const AuditLogsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showDigestOverview, setShowDigestOverview] = useState(false);
+  const [selectedDigestLog, setSelectedDigestLog] = useState<AuditLogEntry | null>(null);
+  const [copiedDigest, setCopiedDigest] = useState(false);
+
+  const handleCopyDigest = async (digest: string) => {
+    try {
+      await navigator.clipboard.writeText(digest);
+      setCopiedDigest(true);
+      setTimeout(() => setCopiedDigest(false), 2000);
+    } catch {
+      setCopiedDigest(false);
+    }
+  };
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
@@ -129,13 +145,13 @@ export const AuditLogsPage: React.FC = () => {
               width: '52px',
               height: '52px',
               borderRadius: '50%',
-              backgroundColor: '#FEF2F2',
-              color: '#DC2626',
+              backgroundColor: 'var(--color-danger-bg)',
+              color: 'var(--color-danger)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               margin: '0 auto 1.25rem auto',
-              border: '1px solid #FECACA',
+              border: '1px solid var(--color-danger-border)',
             }}
           >
             <Lock size={24} />
@@ -174,7 +190,7 @@ export const AuditLogsPage: React.FC = () => {
       <div
         className="card"
         style={{
-          backgroundColor: '#F8FAFC',
+          backgroundColor: 'var(--bg-secondary)',
           borderColor: 'var(--border-color)',
           padding: '1rem 1.25rem',
           display: 'flex',
@@ -197,11 +213,8 @@ export const AuditLogsPage: React.FC = () => {
         </div>
 
         <button
-          onClick={() =>
-            alert(
-              `Audit Trail Digest Info:\nTotal Records in Database: ${totalLogs}\nActive Page: ${currentPage}/${totalPages}\nAll entries include cryptographic digests created by the backend seed/logging pipeline.`
-            )
-          }
+          type="button"
+          onClick={() => setShowDigestOverview(true)}
           className="btn btn-secondary btn-sm"
         >
           Inspect Digest Overview
@@ -329,7 +342,7 @@ export const AuditLogsPage: React.FC = () => {
                           style={{
                             fontSize: '0.725rem',
                             fontWeight: 700,
-                            color: log.status === 'SUCCESS' ? '#16A34A' : '#DC2626',
+                            color: log.status === 'SUCCESS' ? 'var(--color-success)' : 'var(--color-danger)',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '0.25rem',
@@ -341,11 +354,11 @@ export const AuditLogsPage: React.FC = () => {
                       </td>
                       <td>
                         <button
-                          onClick={() =>
-                            alert(
-                              `Audit Record SHA-256 Digest for ID ${log.id}:\n\n${log.verificationHash}\n\nStored in SQLite backend database.`
-                            )
-                          }
+                          type="button"
+                          onClick={() => {
+                            setCopiedDigest(false);
+                            setSelectedDigestLog(log);
+                          }}
                           style={{
                             background: 'none',
                             border: 'none',
@@ -411,6 +424,84 @@ export const AuditLogsPage: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Digest Overview Modal */}
+      <Modal
+        isOpen={showDigestOverview}
+        onClose={() => setShowDigestOverview(false)}
+        title="Audit Trail Digest Overview"
+        subtitle="Cryptographic SHA-256 accountability metadata for the active query."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', fontSize: '0.85rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div style={{ padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Total Records</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '0.2rem' }}>{totalLogs}</div>
+            </div>
+            <div style={{ padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>Active Page</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '0.2rem' }}>{currentPage} / {totalPages}</div>
+            </div>
+          </div>
+          <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            All audit log entries include SHA-256 digests generated by the backend logging and seed pipeline and stored in SQLite for accountability verification.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowDigestOverview(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Single Record SHA-256 Digest Modal */}
+      {selectedDigestLog && (
+        <Modal
+          isOpen={true}
+          onClose={() => setSelectedDigestLog(null)}
+          title={`SHA-256 Digest: ${selectedDigestLog.id}`}
+          subtitle={`${selectedDigestLog.action} · ${selectedDigestLog.operator} (${selectedDigestLog.timestamp})`}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div
+              style={{
+                padding: '0.85rem',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.78rem',
+                wordBreak: 'break-all',
+                color: 'var(--text-main)',
+              }}
+            >
+              {selectedDigestLog.verificationHash || 'N/A'}
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              Target: <strong>{selectedDigestLog.target}</strong> · Stored in SQLite backend database.
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              {selectedDigestLog.verificationHash && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleCopyDigest(selectedDigestLog.verificationHash)}
+                >
+                  {copiedDigest ? <Check size={14} color="var(--color-success)" /> : <Copy size={14} />}
+                  <span>{copiedDigest ? 'Copied' : 'Copy Digest'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setSelectedDigestLog(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

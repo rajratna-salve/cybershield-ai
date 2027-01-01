@@ -29,7 +29,7 @@ export const DemoNotice: React.FC<DemoNoticeProps> = ({
           display: 'flex',
           alignItems: 'center',
           gap: '0.4rem',
-          color: isLiveApi ? '#16A34A' : 'var(--color-primary)',
+          color: isLiveApi ? 'var(--color-success)' : 'var(--color-primary)',
           fontSize: '0.75rem',
           fontWeight: 600,
         }}

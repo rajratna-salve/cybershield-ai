@@ -415,7 +415,9 @@ class TestUnauthenticatedAccess:
 class TestPrivilegeEscalationAndRoleTampering:
     """Verify users cannot elevate privileges through registration or forged requests."""
 
-    def test_public_registration_cannot_assign_admin_role(self, unauthenticated_client):
+    def test_public_registration_cannot_assign_admin_role(self, unauthenticated_client, monkeypatch):
+        from app.config import settings
+        monkeypatch.setattr(settings, "ALLOW_PUBLIC_REGISTRATION", True)
         payload = {
             "username": "wannabe_admin",
             "email": "wannabe@evil.com",

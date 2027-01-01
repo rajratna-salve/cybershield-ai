@@ -7,19 +7,24 @@ Logs all authentication outcomes to the cryptographic audit trail without exposi
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models import AuditLog, RevokedToken, User
 from app.schemas import (
+    AcceptInviteRequest,
+    ActionTokenMessageResponse,
+    ForgotPasswordRequest,
     LoginRequest,
     LogoutResponse,
+    ResetPasswordWithTokenRequest,
     TokenResponse,
     UserRegisterRequest,
     UserResponse,
@@ -30,9 +35,18 @@ from app.services.auth import (
     create_access_token,
     decode_access_token,
     get_current_user,
+    get_valid_action_token,
     hash_password,
+    issue_account_action_token,
     normalize_role,
     verify_password,
+)
+from app.services.mailer import (
+    DEMO_EMAIL_NOTICE,
+    EmailDeliveryError,
+    EmailDeliveryUnavailableError,
+    build_password_reset_email,
+    send_password_reset_email,
 )
 
 from app.services.detection import compute_audit_hash
@@ -54,15 +68,23 @@ def register_user(
 ):
     """
     Safely creates a new user account with bcrypt password hashing.
+    Disabled by default unless ALLOW_PUBLIC_REGISTRATION=true is configured.
     Rejects duplicate usernames and emails.
     Records creation event in audit trail without logging credentials.
     """
+    if not settings.ALLOW_PUBLIC_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public self-registration is disabled. Please contact your administrator for an invitation.",
+        )
+
+    normalized_email = payload.email.strip().lower()
     existing_user = (
         db.execute(
             select(User).where(
                 or_(
                     User.username == payload.username,
-                    User.email == payload.email,
+                    func.lower(User.email) == normalized_email,
                 )
             )
         )
@@ -78,7 +100,7 @@ def register_user(
             )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Email '{payload.email}' is already registered.",
+            detail=f"Email '{normalized_email}' is already registered.",
         )
 
     now = datetime.now(timezone.utc)
@@ -96,7 +118,7 @@ def register_user(
     new_user = User(
         id=user_id,
         username=payload.username,
-        email=payload.email,
+        email=normalized_email,
         hashed_password=hashed_pwd,
         full_name=payload.full_name or "Security Analyst",
         role=requested_role,
@@ -302,3 +324,217 @@ def logout(
 def get_me(current_user: User = Depends(get_current_user)):
     """Return active profile and permissions for the authenticated session."""
     return current_user
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ActionTokenMessageResponse,
+    summary="Request a password reset link via email",
+)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Initiates a self-service password reset using SMTP email delivery.
+    Returns a generic 200 message whether or not the email exists to prevent
+    account enumeration. Fails explicitly with 503 if SMTP is not configured.
+    """
+    if not settings.is_demo_email_mode and not settings.is_smtp_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email delivery is unavailable because SMTP is not configured on the server.",
+        )
+
+    generic_msg = (
+        DEMO_EMAIL_NOTICE
+        if settings.is_demo_email_mode
+        else "If an active account matches that email address, a password reset link has been sent."
+    )
+    normalized_email = payload.email.strip().lower()
+    user = (
+        db.execute(select(User).where(func.lower(User.email) == normalized_email))
+        .scalars()
+        .first()
+    )
+
+    if user is None or not user.is_active:
+        return ActionTokenMessageResponse(
+            status="demo_mode" if settings.is_demo_email_mode else "ok",
+            message=generic_msg,
+            demo_mode=settings.is_demo_email_mode,
+        )
+
+    raw_token, _record = issue_account_action_token(
+        db=db,
+        user_id=user.id,
+        purpose="password_reset",
+        expires_delta=timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
+        requested_by="self_service",
+    )
+    db.commit()
+
+    base_url = settings.FRONTEND_BASE_URL.rstrip("/")
+    reset_url = f"{base_url}/?mode=reset-password&token={raw_token}"
+
+    demo_preview = None
+    if settings.is_demo_email_mode:
+        demo_preview = build_password_reset_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            reset_url=reset_url,
+            expires_minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+        )
+    else:
+        try:
+            send_password_reset_email(
+                to_email=user.email,
+                full_name=user.full_name,
+                reset_url=reset_url,
+                expires_minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+            )
+        except EmailDeliveryUnavailableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            )
+        except EmailDeliveryError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=str(exc),
+            )
+
+    now = datetime.now(timezone.utc)
+    audit_id = str(uuid.uuid4())
+    action = (
+        f"AUTH_PASSWORD_RESET_DEMO_GENERATED:{user.username}"
+        if settings.is_demo_email_mode
+        else f"AUTH_PASSWORD_RESET_REQUESTED:{user.username}"
+    )
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=user.username,
+        role=user.role,
+        action=action,
+        target=f"User:{user.id}",
+        ip_address=get_client_ip(request),
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, user.username, action, f"User:{user.id}", now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+    db.commit()
+
+    return ActionTokenMessageResponse(
+        status="demo_generated" if settings.is_demo_email_mode else "ok",
+        message=generic_msg,
+        demo_mode=settings.is_demo_email_mode,
+        demo_email=demo_preview,
+    )
+
+
+@router.post(
+    "/reset-password",
+    response_model=ActionTokenMessageResponse,
+    summary="Reset password using a single-use reset token",
+)
+def reset_password_with_token(
+    payload: ResetPasswordWithTokenRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Validates a single-use password reset token, updates the bcrypt hash,
+    marks the token used (revoking prior JWT sessions), and logs to audit trail.
+    """
+    token_record, user = get_valid_action_token(
+        db=db,
+        raw_token=payload.token,
+        expected_purpose="password_reset",
+    )
+
+    now = datetime.now(timezone.utc)
+    user.hashed_password = hash_password(payload.new_password)
+    token_record.used_at = now
+    db.add(user)
+    db.add(token_record)
+
+    audit_id = str(uuid.uuid4())
+    action = f"AUTH_PASSWORD_RESET_COMPLETED:{user.username}"
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=user.username,
+        role=user.role,
+        action=action,
+        target=f"User:{user.id}",
+        ip_address=get_client_ip(request),
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, user.username, action, f"User:{user.id}", now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+    db.commit()
+
+    return ActionTokenMessageResponse(
+        status="ok",
+        message="Password updated successfully. Please sign in with your new password.",
+    )
+
+
+@router.post(
+    "/accept-invite",
+    response_model=ActionTokenMessageResponse,
+    summary="Accept an account invitation and set password",
+)
+def accept_invite(
+    payload: AcceptInviteRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Validates a single-use invitation token, sets the user's password (bcrypt),
+    optionally updates display name, marks the token used (invalidating prior sessions),
+    and logs completion to the audit trail.
+    """
+    token_record, user = get_valid_action_token(
+        db=db,
+        raw_token=payload.token,
+        expected_purpose="invite",
+    )
+
+    now = datetime.now(timezone.utc)
+    user.hashed_password = hash_password(payload.password)
+    if payload.full_name and payload.full_name.strip():
+        user.full_name = payload.full_name.strip()
+    user.is_active = True
+    token_record.used_at = now
+    db.add(user)
+    db.add(token_record)
+
+    audit_id = str(uuid.uuid4())
+    action = f"USER_INVITE_ACCEPTED:{user.username}"
+    audit_entry = AuditLog(
+        id=audit_id,
+        operator=user.username,
+        role=user.role,
+        action=action,
+        target=f"User:{user.id}",
+        ip_address=get_client_ip(request),
+        status="SUCCESS",
+        timestamp=now,
+        verification_hash=compute_audit_hash(
+            audit_id, user.username, action, f"User:{user.id}", now.isoformat()
+        ),
+    )
+    db.add(audit_entry)
+    db.commit()
+
+    return ActionTokenMessageResponse(
+        status="ok",
+        message="Invitation accepted and password set. You can now sign in.",
+    )

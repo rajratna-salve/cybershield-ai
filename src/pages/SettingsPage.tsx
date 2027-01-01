@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {
   Sliders,
   Sun,
+  Moon,
+  Monitor,
   CheckCircle2,
   Save,
   AlertCircle,
@@ -15,6 +17,8 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ErrorMessage } from '../components/common/ErrorMessage';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/usePreferences';
+import { useTheme } from '../context/useTheme';
+import type { ThemePreference } from '../context/themeStore';
 import { DEFAULT_USER_PREFERENCES } from '../context/preferencesStore';
 import type {
   PreferredLandingPage,
@@ -24,6 +28,7 @@ import type {
 
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
+  const { preference, resolvedTheme, setPreference } = useTheme();
   const {
     preferences,
     isLoading,
@@ -113,10 +118,10 @@ export const SettingsPage: React.FC = () => {
           role="status"
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: '#F0FDF4',
-            border: '1px solid #DCFCE7',
+            backgroundColor: 'var(--color-success-bg)',
+            border: '1px solid var(--color-success-border)',
             borderRadius: 'var(--radius-md)',
-            color: '#16A34A',
+            color: 'var(--color-success)',
             fontSize: '0.825rem',
             fontWeight: 600,
             display: 'flex',
@@ -136,10 +141,10 @@ export const SettingsPage: React.FC = () => {
           role="alert"
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: '#FEF2F2',
-            border: '1px solid #FECACA',
+            backgroundColor: 'var(--color-danger-bg)',
+            border: '1px solid var(--color-danger-border)',
             borderRadius: 'var(--radius-md)',
-            color: '#991B1B',
+            color: 'var(--color-danger-text)',
             fontSize: '0.825rem',
             fontWeight: 600,
             display: 'flex',
@@ -424,40 +429,97 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Visual Brand & Strict Light Theme Policy */}
+      {/* Appearance & Dual-Theme Selection */}
       <div className="card">
         <div className="card-header">
           <div>
             <div className="card-title">
-              <Sun size={18} color="var(--color-primary)" />
-              <span>Display & Visual Identity Specification</span>
+              {resolvedTheme === 'dark' ? (
+                <Moon size={18} color="var(--color-primary)" />
+              ) : (
+                <Sun size={18} color="var(--color-primary)" />
+              )}
+              <span>Appearance & Display Theme</span>
             </div>
             <div className="card-subtitle">
-              Corporate brand guidelines for CyberShield AI — Detect. Analyze. Respond.
+              Choose Light Mode, Dark Mode, or follow your operating system preference (saved locally)
             </div>
           </div>
+          <span className="badge badge-primary">
+            Active: {resolvedTheme === 'dark' ? 'Dark' : 'Light'}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div
-            style={{
-              padding: '0.85rem',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-              fontSize: '0.825rem',
-              color: 'var(--text-secondary)',
-              lineHeight: 1.5,
-            }}
-          >
-            <strong style={{ color: 'var(--text-main)' }}>Design System Note:</strong> CyberShield AI is engineered strictly with an <strong>Enterprise Light Theme</strong>. Dark mode is intentionally excluded to ensure maximum visual contrast, readability of critical telemetry tables, and compliance with clinical high-clarity SOC workstation specifications.
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div className="grid-3" style={{ gap: '0.75rem' }}>
+            {(
+              [
+                {
+                  id: 'light' as ThemePreference,
+                  label: 'Light Mode',
+                  description: 'Crisp white & slate enterprise surfaces with electric-blue accents.',
+                  icon: Sun,
+                },
+                {
+                  id: 'dark' as ThemePreference,
+                  label: 'Dark Mode',
+                  description: 'Deep navy SOC monitoring surfaces tuned for low-light contrast.',
+                  icon: Moon,
+                },
+                {
+                  id: 'system' as ThemePreference,
+                  label: 'System Default',
+                  description: 'Automatically matches your OS light or dark appearance setting.',
+                  icon: Monitor,
+                },
+              ]
+            ).map((option) => {
+              const Icon = option.icon;
+              const isSelected = preference === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setPreference(option.id)}
+                  aria-pressed={isSelected}
+                  style={{
+                    textAlign: 'left',
+                    padding: '0.9rem 1rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: isSelected
+                      ? '2px solid var(--color-primary)'
+                      : '1px solid var(--border-color)',
+                    backgroundColor: isSelected
+                      ? 'var(--color-primary-light)'
+                      : 'var(--bg-secondary)',
+                    color: 'var(--text-main)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.35rem',
+                    transition: 'border-color var(--transition-fast), background-color var(--transition-fast)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, fontSize: '0.875rem' }}>
+                      <Icon size={16} color={isSelected ? 'var(--color-primary)' : 'var(--text-secondary)'} />
+                      {option.label}
+                    </span>
+                    {isSelected && <CheckCircle2 size={16} color="var(--color-primary)" />}
+                  </div>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    {option.description}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Active Palette:</span>
-            <span className="badge badge-primary">Electric Blue (#2563EB)</span>
-            <span className="badge badge-neutral">Pure White (#FFFFFF)</span>
-            <span className="badge badge-neutral">Soft Slate (#F8FAFC)</span>
+            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Brand Tokens:</span>
+            <span className="badge badge-primary">Electric Blue Primary</span>
+            <span className="badge badge-neutral">White / Deep Navy Surfaces</span>
+            <span className="badge badge-neutral">Semantic Severity Scale</span>
           </div>
         </div>
       </div>

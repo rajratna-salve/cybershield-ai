@@ -338,11 +338,22 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
-    """Payload to update an existing user's role, display name, or active status."""
+    """Payload to update an existing user's role, display name, email, or active status."""
     model_config = ConfigDict(extra="forbid")
     full_name: Optional[str] = Field(None, max_length=128)
+    email: Optional[str] = Field(None, min_length=5, max_length=128)
     role: Optional[str] = Field(None, max_length=64)
     is_active: Optional[bool] = None
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean:
+            raise ValueError("Please provide a valid email address.")
+        return clean
 
     @field_validator("role")
     @classmethod
@@ -366,6 +377,62 @@ class UserPasswordResetRequest(BaseModel):
     """Payload for administrator-controlled password reset."""
     model_config = ConfigDict(extra="forbid")
     new_password: str = Field(..., min_length=8, max_length=128, description="New user password (min 8 chars)")
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Payload to request a self-service password reset email."""
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(..., min_length=5, max_length=128, description="Account email address")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean:
+            raise ValueError("Please provide a valid email address.")
+        return clean
+
+
+class ResetPasswordWithTokenRequest(BaseModel):
+    """Payload to reset password using a single-use reset token."""
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(..., min_length=16, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=128, description="New password (min 8 chars)")
+
+
+class AcceptInviteRequest(BaseModel):
+    """Payload to accept an account invitation and set initial password."""
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(..., min_length=16, max_length=256)
+    password: str = Field(..., min_length=8, max_length=128, description="Account password (min 8 chars)")
+    full_name: Optional[str] = Field(None, max_length=128)
+
+
+class DemoEmailPreview(BaseModel):
+    """Non-production preview of a generated email message in Demo Email Mode."""
+    to_email: str
+    subject: str
+    body: str
+    action_url: str
+    notice: str = "Demo Mode — No email was actually sent."
+
+
+class ActionTokenMessageResponse(BaseModel):
+    """Generic status message response for account action endpoints."""
+    status: str
+    message: str
+    demo_mode: bool = False
+    demo_email: Optional[DemoEmailPreview] = None
+
+
+class InvitationDispatchResponse(BaseModel):
+    """Response confirming invitation email dispatch or Demo Email Mode generation."""
+    status: str
+    message: str
+    email: str
+    expires_at: datetime
+    demo_mode: bool = False
+    demo_email: Optional[DemoEmailPreview] = None
 
 
 class DetectionRuleCreateRequest(BaseModel):

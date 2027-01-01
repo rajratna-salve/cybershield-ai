@@ -642,9 +642,9 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                             fontWeight: 600,
                             cursor: 'pointer',
                             border: '1px solid',
-                            backgroundColor: rule.status === 'active' ? '#ECFDF5' : '#F1F5F9',
-                            color: rule.status === 'active' ? '#16A34A' : '#64748B',
-                            borderColor: rule.status === 'active' ? '#A7F3D0' : '#E2E8F0',
+                            backgroundColor: rule.status === 'active' ? 'var(--color-emerald-bg)' : 'var(--bg-hover)',
+                            color: rule.status === 'active' ? 'var(--color-success)' : 'var(--text-muted)',
+                            borderColor: rule.status === 'active' ? 'var(--color-emerald-border)' : 'var(--border-color)',
                           }}
                         >
                           {rule.status === 'active' ? '● Active' : '○ Disabled'}
@@ -783,7 +783,7 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                   <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '0.2rem' }}>
                     {mitreData.summary.covered_tactics} / {mitreData.summary.total_tactics}
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: '#16A34A', marginTop: '0.1rem' }}>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--color-success)', marginTop: '0.1rem' }}>
                     {((mitreData.summary.covered_tactics / mitreData.summary.total_tactics) * 100).toFixed(0)}% Tactic Coverage
                   </div>
                 </div>
@@ -852,11 +852,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
               style={{
                 marginTop: '1rem',
                 padding: '0.75rem 1rem',
-                backgroundColor: '#EFF6FF',
-                border: '1px solid #BFDBFE',
+                backgroundColor: 'var(--color-primary-light)',
+                border: '1px solid var(--color-primary-border)',
                 borderRadius: 'var(--radius-sm)',
                 fontSize: '0.75rem',
-                color: '#1E40AF',
+                color: 'var(--color-info-text)',
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '0.5rem',
@@ -897,14 +897,16 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
 
           {/* Tactics Grid */}
           {!isLoadingMitre && !mitreError && filteredTactics && filteredTactics.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: '1rem' }}>
               {filteredTactics.map((tactic) => (
                 <div
                   key={tactic.tactic_id}
                   className="card"
                   style={{
                     padding: '1.25rem',
-                    borderTop: tactic.is_covered ? '3px solid #16A34A' : '3px solid #94A3B8',
+                    borderTop: tactic.is_covered
+                      ? '3px solid var(--color-success)'
+                      : '3px solid var(--border-hover)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '0.85rem',
@@ -922,9 +924,9 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                             fontWeight: 700,
                             padding: '0.15rem 0.45rem',
                             borderRadius: 'var(--radius-full)',
-                            backgroundColor: tactic.is_covered ? '#ECFDF5' : '#F1F5F9',
-                            color: tactic.is_covered ? '#15803D' : '#64748B',
-                            border: `1px solid ${tactic.is_covered ? '#A7F3D0' : '#E2E8F0'}`,
+                            backgroundColor: tactic.is_covered ? 'var(--color-emerald-bg)' : 'var(--bg-hover)',
+                            color: tactic.is_covered ? 'var(--color-success)' : 'var(--text-muted)',
+                            border: `1px solid ${tactic.is_covered ? 'var(--color-emerald-border)' : 'var(--border-color)'}`,
                           }}
                         >
                           {tactic.is_covered ? 'Covered' : 'Uncovered'}
@@ -958,8 +960,8 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                           style={{
                             padding: '0.6rem 0.75rem',
                             borderRadius: 'var(--radius-sm)',
-                            backgroundColor: tech.is_covered ? '#F0FDF4' : 'var(--bg-secondary)',
-                            border: `1px solid ${tech.is_covered ? '#BBF7D0' : 'var(--border-color)'}`,
+                            backgroundColor: tech.is_covered ? 'var(--color-success-bg)' : 'var(--bg-secondary)',
+                            border: `1px solid ${tech.is_covered ? 'var(--color-success-border)' : 'var(--border-color)'}`,
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
@@ -976,8 +978,8 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                                 fontWeight: 700,
                                 padding: '0.1rem 0.35rem',
                                 borderRadius: 'var(--radius-sm)',
-                                backgroundColor: tech.is_covered ? '#DCFCE7' : '#E2E8F0',
-                                color: tech.is_covered ? '#166534' : '#475569',
+                                backgroundColor: tech.is_covered ? 'var(--color-success-bg)' : 'var(--bg-active)',
+                                color: tech.is_covered ? 'var(--color-success-text)' : 'var(--text-secondary)',
                               }}
                             >
                               {tech.is_covered ? `${tech.active_rules_count} Rules` : 'No Rules'}
@@ -1050,11 +1052,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
             <div
               style={{
                 padding: '0.65rem 0.85rem',
-                backgroundColor: '#EFF6FF',
-                border: '1px solid #BFDBFE',
+                backgroundColor: 'var(--color-primary-light)',
+                border: '1px solid var(--color-primary-border)',
                 borderRadius: 'var(--radius-sm)',
                 fontSize: '0.75rem',
-                color: '#1E40AF',
+                color: 'var(--color-info-text)',
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '0.5rem',
@@ -1072,11 +1074,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
               <div
                 style={{
                   padding: '0.65rem 0.85rem',
-                  backgroundColor: '#FEF3C7',
-                  border: '1px solid #FCD34D',
+                  backgroundColor: 'var(--color-warning-bg)',
+                  border: '1px solid var(--color-warning-border)',
                   borderRadius: 'var(--radius-sm)',
                   fontSize: '0.75rem',
-                  color: '#78350F',
+                  color: 'var(--color-warning-text)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
@@ -1157,11 +1159,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
               <div
                 style={{
                   padding: '0.75rem 1rem',
-                  backgroundColor: '#FEE2E2',
-                  border: '1px solid #FCA5A5',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
                   borderRadius: 'var(--radius-sm)',
                   fontSize: '0.775rem',
-                  color: '#991B1B',
+                  color: 'var(--color-danger-text)',
                   display: 'flex',
                   alignItems: 'flex-start',
                   gap: '0.5rem',
@@ -1208,7 +1210,7 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                       style={{
                         fontSize: '1.2rem',
                         fontWeight: 800,
-                        color: simulationResult.match_count > 0 ? 'var(--severity-critical)' : '#16A34A',
+                        color: simulationResult.match_count > 0 ? 'var(--severity-critical)' : 'var(--color-success)',
                       }}
                     >
                       {simulationResult.match_count}
@@ -1238,11 +1240,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                   <div
                     style={{
                       padding: '0.65rem 0.85rem',
-                      backgroundColor: '#FEF3C7',
-                      border: '1px solid #FCD34D',
+                      backgroundColor: 'var(--color-warning-bg)',
+                      border: '1px solid var(--color-warning-border)',
                       borderRadius: 'var(--radius-sm)',
                       fontSize: '0.75rem',
-                      color: '#78350F',
+                      color: 'var(--color-warning-text)',
                     }}
                   >
                     <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
@@ -1353,11 +1355,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
               <div
                 style={{
                   padding: '0.75rem 1rem',
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid #FECACA',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
                   borderRadius: 'var(--radius-sm)',
                   fontSize: '0.775rem',
-                  color: '#991B1B',
+                  color: 'var(--color-danger-text)',
                   display: 'flex',
                   alignItems: 'flex-start',
                   gap: '0.5rem',
@@ -1376,11 +1378,11 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                 <div
                   style={{
                     padding: '0.65rem 0.85rem',
-                    backgroundColor: '#EFF6FF',
-                    border: '1px solid #BFDBFE',
+                    backgroundColor: 'var(--color-primary-light)',
+                    border: '1px solid var(--color-primary-border)',
                     borderRadius: 'var(--radius-sm)',
                     fontSize: '0.75rem',
-                    color: '#1E40AF',
+                    color: 'var(--color-info-text)',
                     display: 'flex',
                     alignItems: 'flex-start',
                     gap: '0.5rem',
@@ -1400,7 +1402,7 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       backgroundColor: '#1E293B',
-                      color: '#94A3B8',
+                      color: 'var(--text-muted)',
                       padding: '0.4rem 0.75rem',
                       borderTopLeftRadius: 'var(--radius-sm)',
                       borderTopRightRadius: 'var(--radius-sm)',
@@ -1497,12 +1499,12 @@ export const ThreatDetectionPage: React.FC<ThreatDetectionPageProps> = ({
           <div
             style={{
               padding: '0.75rem',
-              backgroundColor: '#EFF6FF',
-              border: '1px solid #BFDBFE',
+              backgroundColor: 'var(--color-primary-light)',
+              border: '1px solid var(--color-primary-border)',
               borderRadius: 'var(--radius-md)',
               marginBottom: '1rem',
               fontSize: '0.75rem',
-              color: '#1E40AF',
+              color: 'var(--color-info-text)',
               display: 'flex',
               alignItems: 'center',
               gap: '0.5rem',

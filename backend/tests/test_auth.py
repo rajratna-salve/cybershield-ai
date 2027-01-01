@@ -21,10 +21,11 @@ import pytest
 from sqlalchemy import select
 
 from app.config import settings
-from app.models import AuditLog, RevokedToken, User
+from app.models import AccountActionToken, AuditLog, RevokedToken, User
 from app.services.auth import (
     create_access_token,
     decode_access_token,
+    hash_action_token,
     hash_password,
     verify_password,
 )
@@ -58,7 +59,23 @@ class TestPasswordHashing:
 class TestUserRegistration:
     """Test administrator / analyst account registration endpoint."""
 
-    def test_successful_registration(self, unauthenticated_client, db_session):
+    def test_public_registration_disabled_by_default(self, unauthenticated_client, monkeypatch):
+        monkeypatch.setattr(settings, "ALLOW_PUBLIC_REGISTRATION", False)
+        resp = unauthenticated_client.post(
+            "/api/auth/register",
+            json={
+                "username": "uninvited_user",
+                "email": "uninvited@example.org",
+                "password": "SecurePassword2026!",
+                "full_name": "Uninvited User",
+                "role": "security_analyst",
+            },
+        )
+        assert resp.status_code == 403
+        assert "disabled" in resp.json()["detail"].lower()
+
+    def test_successful_registration(self, unauthenticated_client, db_session, monkeypatch):
+        monkeypatch.setattr(settings, "ALLOW_PUBLIC_REGISTRATION", True)
         payload = {
             "username": "analyst_sarah",
             "email": "sarah@cybershield.local",
@@ -92,7 +109,8 @@ class TestUserRegistration:
         assert audit.operator == "analyst_sarah"
         assert len(audit.verification_hash) == 64
 
-    def test_duplicate_username_rejected(self, unauthenticated_client, db_session):
+    def test_duplicate_username_rejected(self, unauthenticated_client, db_session, monkeypatch):
+        monkeypatch.setattr(settings, "ALLOW_PUBLIC_REGISTRATION", True)
         user = User(
             id=str(uuid.uuid4()),
             username="existing_user",
@@ -116,7 +134,8 @@ class TestUserRegistration:
         assert resp.status_code == 409
         assert "already taken" in resp.json()["detail"]
 
-    def test_duplicate_email_rejected(self, unauthenticated_client, db_session):
+    def test_duplicate_email_rejected(self, unauthenticated_client, db_session, monkeypatch):
+        monkeypatch.setattr(settings, "ALLOW_PUBLIC_REGISTRATION", True)
         user = User(
             id=str(uuid.uuid4()),
             username="user_one",
@@ -365,3 +384,364 @@ class TestLogoutAndRevocation:
         res2 = unauthenticated_client.get("/api/auth/me", headers=headers)
         assert res2.status_code == 401
         assert "terminated" in res2.json()["detail"].lower()
+
+
+class TestInvitationsAndPasswordReset:
+    """Test real email invitations, password resets, token hashing, expiry, single-use, and session revocation."""
+
+    def _configure_fake_smtp(self, monkeypatch):
+        monkeypatch.setattr(settings, "DEMO_EMAIL_MODE", False)
+        monkeypatch.setattr(settings, "SMTP_HOST", "smtp.example.test")
+        monkeypatch.setattr(settings, "SMTP_PORT", 587)
+        monkeypatch.setattr(settings, "SMTP_USERNAME", "sender@example.test")
+        monkeypatch.setattr(settings, "SMTP_PASSWORD", "test-app-password-only")
+        monkeypatch.setattr(settings, "SMTP_FROM_EMAIL", "sender@example.test")
+        monkeypatch.setattr(settings, "FRONTEND_BASE_URL", "http://localhost:5173")
+
+    def test_send_invite_fails_explicitly_when_smtp_unconfigured(self, unauthenticated_client, db_session, monkeypatch):
+        monkeypatch.setattr(settings, "DEMO_EMAIL_MODE", False)
+        monkeypatch.setattr(settings, "SMTP_HOST", "")
+        monkeypatch.setattr(settings, "SMTP_USERNAME", "")
+        monkeypatch.setattr(settings, "SMTP_PASSWORD", "")
+        monkeypatch.setattr(settings, "SMTP_FROM_EMAIL", "")
+
+        admin = User(
+            id=str(uuid.uuid4()),
+            username="smtp_admin",
+            email="smtp_admin@example.test",
+            hashed_password=hash_password("AdminPass123!"),
+            full_name="SMTP Admin",
+            role="admin",
+            is_active=True,
+        )
+        db_session.add(admin)
+        db_session.commit()
+
+        token, _, _ = create_access_token(admin)
+        resp = unauthenticated_client.post(
+            f"/api/users/{admin.id}/send-invite",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 503
+        assert "smtp" in resp.json()["detail"].lower()
+
+    def test_invite_flow_hashes_token_single_use_and_expiry(self, unauthenticated_client, db_session, monkeypatch):
+        self._configure_fake_smtp(monkeypatch)
+        sent = {}
+
+        def fake_send_invite(**kwargs):
+            sent.update(kwargs)
+
+        monkeypatch.setattr("app.routers.users.send_invitation_email", fake_send_invite)
+
+        admin = User(
+            id=str(uuid.uuid4()),
+            username="inv_admin",
+            email="inv_admin@example.test",
+            hashed_password=hash_password("AdminPass123!"),
+            full_name="Inv Admin",
+            role="admin",
+            is_active=True,
+        )
+        analyst = User(
+            id=str(uuid.uuid4()),
+            username="inv_analyst",
+            email="inv_analyst@example.test",
+            hashed_password=hash_password("InitialTemp123!"),
+            full_name="Shreyas",
+            role="security_analyst",
+            is_active=True,
+        )
+        db_session.add_all([admin, analyst])
+        db_session.commit()
+
+        admin_token, _, _ = create_access_token(admin)
+        analyst_token, _, _ = create_access_token(analyst)
+
+        # Non-admin cannot send invitations
+        denied = unauthenticated_client.post(
+            f"/api/users/{analyst.id}/send-invite",
+            headers={"Authorization": f"Bearer {analyst_token}"},
+        )
+        assert denied.status_code == 403
+
+        # Admin sends invite
+        resp = unauthenticated_client.post(
+            f"/api/users/{analyst.id}/send-invite",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert resp.status_code == 200
+        assert sent["to_email"] == "inv_analyst@example.test"
+        raw_token = sent["invite_url"].split("token=")[1]
+
+        # Raw token is NOT stored in DB; only SHA-256 hash is stored
+        stored = db_session.execute(
+            select(AccountActionToken).where(AccountActionToken.user_id == analyst.id)
+        ).scalars().first()
+        assert stored is not None
+        assert stored.token_hash != raw_token
+        assert stored.token_hash == hash_action_token(raw_token)
+
+        # Wrong purpose rejected (cannot use invite token on reset-password)
+        wrong_purpose = unauthenticated_client.post(
+            "/api/auth/reset-password",
+            json={"token": raw_token, "new_password": "BrandNewPassword123!"},
+        )
+        assert wrong_purpose.status_code == 400
+
+        # Accept invite succeeds and preserves ID & role
+        accept = unauthenticated_client.post(
+            "/api/auth/accept-invite",
+            json={"token": raw_token, "password": "BrandNewPassword123!"},
+        )
+        assert accept.status_code == 200
+
+        # Login works with new password
+        login_res = unauthenticated_client.post(
+            "/api/auth/login",
+            json={"username": "inv_analyst@example.test", "password": "BrandNewPassword123!"},
+        )
+        assert login_res.status_code == 200
+        assert login_res.json()["user"]["id"] == analyst.id
+        assert login_res.json()["user"]["role"] == "security_analyst"
+
+        # Replay of used token rejected
+        replay = unauthenticated_client.post(
+            "/api/auth/accept-invite",
+            json={"token": raw_token, "password": "AnotherPassword123!"},
+        )
+        assert replay.status_code == 400
+        assert "already been used" in replay.json()["detail"].lower()
+
+        # Expired token rejected
+        expired_resp = unauthenticated_client.post(
+            f"/api/users/{analyst.id}/send-invite",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert expired_resp.status_code == 200
+        exp_token = sent["invite_url"].split("token=")[1]
+        exp_row = db_session.execute(
+            select(AccountActionToken).where(
+                AccountActionToken.token_hash == hash_action_token(exp_token)
+            )
+        ).scalars().first()
+        exp_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        db_session.commit()
+
+        exp_attempt = unauthenticated_client.post(
+            "/api/auth/accept-invite",
+            json={"token": exp_token, "password": "ExpiredAttemptPassword123!"},
+        )
+        assert exp_attempt.status_code == 400
+        assert "expired" in exp_attempt.json()["detail"].lower()
+
+    def test_forgot_and_reset_password_generic_response_and_revokes_sessions(self, unauthenticated_client, db_session, monkeypatch):
+        self._configure_fake_smtp(monkeypatch)
+        sent = {}
+
+        def fake_send_reset(**kwargs):
+            sent.update(kwargs)
+
+        monkeypatch.setattr("app.routers.auth.send_password_reset_email", fake_send_reset)
+
+        user = User(
+            id=str(uuid.uuid4()),
+            username="reset_user",
+            email="reset_user@example.test",
+            hashed_password=hash_password("OldPassword123!"),
+            full_name="Reset User",
+            role="viewer",
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        old_jwt, _, _ = create_access_token(user)
+        assert unauthenticated_client.get(
+            "/api/auth/me", headers={"Authorization": f"Bearer {old_jwt}"}
+        ).status_code == 200
+
+        # Non-existent and existing emails return identical generic 200 message
+        miss = unauthenticated_client.post(
+            "/api/auth/forgot-password", json={"email": "nobody@example.test"}
+        )
+        hit = unauthenticated_client.post(
+            "/api/auth/forgot-password", json={"email": "RESET_USER@EXAMPLE.TEST"}
+        )
+        assert miss.status_code == 200
+        assert hit.status_code == 200
+        assert miss.json()["message"] == hit.json()["message"]
+
+        raw_token = sent["reset_url"].split("token=")[1]
+        reset_resp = unauthenticated_client.post(
+            "/api/auth/reset-password",
+            json={"token": raw_token, "new_password": "NewStrongPassword123!"},
+        )
+        assert reset_resp.status_code == 200
+
+        # Old JWT is immediately invalidated
+        old_check = unauthenticated_client.get(
+            "/api/auth/me", headers={"Authorization": f"Bearer {old_jwt}"}
+        )
+        assert old_check.status_code == 401
+
+        # Old password rejected, new password accepted
+        assert unauthenticated_client.post(
+            "/api/auth/login",
+            json={"username": "reset_user@example.test", "password": "OldPassword123!"},
+        ).status_code == 401
+        assert unauthenticated_client.post(
+            "/api/auth/login",
+            json={"username": "reset_user@example.test", "password": "NewStrongPassword123!"},
+        ).status_code == 200
+
+    def test_admin_email_update_normalizes_and_enforces_uniqueness(self, unauthenticated_client, db_session):
+        admin = User(
+            id=str(uuid.uuid4()),
+            username="email_admin",
+            email="email_admin@example.test",
+            hashed_password=hash_password("AdminPass123!"),
+            full_name="Email Admin",
+            role="admin",
+            is_active=True,
+        )
+        other = User(
+            id=str(uuid.uuid4()),
+            username="email_other",
+            email="other@example.test",
+            hashed_password=hash_password("OtherPass123!"),
+            full_name="Other User",
+            role="viewer",
+            is_active=True,
+        )
+        db_session.add_all([admin, other])
+        db_session.commit()
+
+        admin_token, _, _ = create_access_token(admin)
+        headers = {"Authorization": f"Bearer {admin_token}"}
+
+        # Duplicate email rejected (case-insensitive)
+        dup = unauthenticated_client.patch(
+            f"/api/users/{other.id}",
+            json={"email": "EMAIL_ADMIN@EXAMPLE.TEST"},
+            headers=headers,
+        )
+        assert dup.status_code == 409
+
+        # Valid update normalizes to lowercase
+        ok = unauthenticated_client.patch(
+            f"/api/users/{other.id}",
+            json={"email": "  Updated.User@Gmail.COM  "},
+            headers=headers,
+        )
+        assert ok.status_code == 200
+        assert ok.json()["email"] == "updated.user@gmail.com"
+
+    def test_demo_email_mode_never_enabled_in_production(self, monkeypatch):
+        monkeypatch.setattr(settings, "DEMO_EMAIL_MODE", True)
+        monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+        assert settings.is_demo_email_mode is False
+
+    def test_demo_email_mode_invite_generates_preview_without_smtp(self, unauthenticated_client, db_session, monkeypatch):
+        monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+        monkeypatch.setattr(settings, "DEMO_EMAIL_MODE", True)
+        monkeypatch.setattr(settings, "SMTP_HOST", "")
+        monkeypatch.setattr(settings, "SMTP_PASSWORD", "")
+
+        def fail_if_called(**_kwargs):
+            raise AssertionError("SMTP must not be called in Demo Email Mode")
+
+        monkeypatch.setattr("app.routers.users.send_invitation_email", fail_if_called)
+
+        admin = User(
+            id=str(uuid.uuid4()),
+            username="demo_inv_admin",
+            email="demo_inv_admin@example.test",
+            hashed_password=hash_password("AdminPass123!"),
+            full_name="Demo Admin",
+            role="admin",
+            is_active=True,
+        )
+        db_session.add(admin)
+        db_session.commit()
+
+        token, _, _ = create_access_token(admin)
+        resp = unauthenticated_client.post(
+            f"/api/users/{admin.id}/send-invite",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["demo_mode"] is True
+        assert data["status"] == "demo_generated"
+        assert data["message"] == "Demo Mode — No email was actually sent."
+        assert data["demo_email"]["notice"] == "Demo Mode — No email was actually sent."
+        raw_token = data["demo_email"]["action_url"].split("token=")[1]
+
+        # Only SHA-256 hash stored in DB
+        stored = db_session.execute(
+            select(AccountActionToken).where(
+                AccountActionToken.token_hash == hash_action_token(raw_token)
+            )
+        ).scalars().first()
+        assert stored is not None
+        assert stored.token_hash != raw_token
+
+        # End-to-end invite acceptance works and enforces single use
+        acc = unauthenticated_client.post(
+            "/api/auth/accept-invite",
+            json={"token": raw_token, "password": "DemoAcceptedPass123!"},
+        )
+        assert acc.status_code == 200
+        replay = unauthenticated_client.post(
+            "/api/auth/accept-invite",
+            json={"token": raw_token, "password": "ReplayAttemptPass123!"},
+        )
+        assert replay.status_code == 400
+
+    def test_demo_email_mode_forgot_password_generates_preview_without_smtp(self, unauthenticated_client, db_session, monkeypatch):
+        monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+        monkeypatch.setattr(settings, "DEMO_EMAIL_MODE", True)
+        monkeypatch.setattr(settings, "SMTP_HOST", "")
+
+        def fail_if_called(**_kwargs):
+            raise AssertionError("SMTP must not be called in Demo Email Mode")
+
+        monkeypatch.setattr("app.routers.auth.send_password_reset_email", fail_if_called)
+
+        user = User(
+            id=str(uuid.uuid4()),
+            username="demo_rst_user",
+            email="demo_rst_user@example.test",
+            hashed_password=hash_password("OldPass123!"),
+            full_name="Demo Reset",
+            role="viewer",
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        # Unknown email returns no preview/token
+        miss = unauthenticated_client.post(
+            "/api/auth/forgot-password", json={"email": "unknown@example.test"}
+        )
+        assert miss.status_code == 200
+        assert miss.json()["demo_mode"] is True
+        assert miss.json()["demo_email"] is None
+        assert miss.json()["message"] == "Demo Mode — No email was actually sent."
+
+        # Known email returns preview for local testing
+        hit = unauthenticated_client.post(
+            "/api/auth/forgot-password", json={"email": "demo_rst_user@example.test"}
+        )
+        assert hit.status_code == 200
+        data = hit.json()
+        assert data["demo_mode"] is True
+        assert data["demo_email"]["notice"] == "Demo Mode — No email was actually sent."
+        raw_token = data["demo_email"]["action_url"].split("token=")[1]
+
+        reset_res = unauthenticated_client.post(
+            "/api/auth/reset-password",
+            json={"token": raw_token, "new_password": "NewDemoResetPass123!"},
+        )
+        assert reset_res.status_code == 200

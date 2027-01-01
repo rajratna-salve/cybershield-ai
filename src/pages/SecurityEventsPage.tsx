@@ -367,7 +367,7 @@ export const SecurityEventsPage: React.FC<SecurityEventsPageProps> = ({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '0.3rem',
-                    color: '#059669',
+                    color: 'var(--color-emerald)',
                     fontWeight: 600,
                   }}
                 >
@@ -376,14 +376,14 @@ export const SecurityEventsPage: React.FC<SecurityEventsPageProps> = ({
                       width: '7px',
                       height: '7px',
                       borderRadius: '50%',
-                      backgroundColor: '#10B981',
+                      backgroundColor: 'var(--color-emerald)',
                       display: 'inline-block',
                     }}
                   />
                   Live (5s)
                 </span>
               ) : (
-                <span style={{ color: '#64748B', fontWeight: 500 }}>Paused</span>
+                <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Paused</span>
               )}
               {lastUpdated && <span style={{ opacity: 0.85 }}>• {lastUpdated}</span>}
             </div>
@@ -447,7 +447,7 @@ export const SecurityEventsPage: React.FC<SecurityEventsPageProps> = ({
                 width: '8px',
                 height: '8px',
                 borderRadius: '50%',
-                backgroundColor: isStreaming ? '#16A34A' : '#D97706',
+                backgroundColor: isStreaming ? 'var(--color-success)' : 'var(--color-warning)',
               }}
             />
             <span>{isStreaming ? 'Ingestion Pipeline Active' : 'Stream Paused by Analyst'}</span>
@@ -497,6 +497,7 @@ export const SecurityEventsPage: React.FC<SecurityEventsPageProps> = ({
                     <tr key={evt.id}>
                       <td>
                         <div
+                          title={evt.id}
                           style={{
                             fontWeight: 600,
                             color: 'var(--text-main)',

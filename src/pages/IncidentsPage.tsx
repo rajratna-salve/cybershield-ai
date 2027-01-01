@@ -626,10 +626,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
         <div
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: '#EFF6FF',
-            border: '1px solid #BFDBFE',
+            backgroundColor: 'var(--color-primary-light)',
+            border: '1px solid var(--color-primary-border)',
             borderRadius: 'var(--radius-md)',
-            color: '#1E40AF',
+            color: 'var(--color-info-text)',
             fontSize: '0.825rem',
             fontWeight: 500,
             display: 'flex',
@@ -724,19 +724,19 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                         borderRadius: 'var(--radius-sm)',
                         backgroundColor:
                           inc.status === 'investigating'
-                            ? '#EFF6FF'
+                            ? 'var(--color-primary-light)'
                             : inc.status === 'contained'
-                            ? '#F0FDF4'
+                            ? 'var(--color-success-bg)'
                             : inc.status === 'new'
-                            ? '#FFFBEB'
+                            ? 'var(--color-warning-bg)'
                             : 'var(--bg-secondary)',
                         color:
                           inc.status === 'investigating'
                             ? 'var(--color-primary)'
                             : inc.status === 'contained'
-                            ? '#16A34A'
+                            ? 'var(--color-success)'
                             : inc.status === 'new'
-                            ? '#D97706'
+                            ? 'var(--color-warning)'
                             : 'var(--text-secondary)',
                         border: '1px solid var(--border-color)',
                       }}
@@ -816,14 +816,14 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                       width: '28px',
                       height: '28px',
                       borderRadius: '50%',
-                      backgroundColor: '#EFF6FF',
+                      backgroundColor: 'var(--color-primary-light)',
                       color: 'var(--color-primary)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontWeight: 700,
                       fontSize: '0.725rem',
-                      border: '1px solid #BFDBFE',
+                      border: '1px solid var(--color-primary-border)',
                     }}
                   >
                     {inc.assignee.avatar}
@@ -866,10 +866,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               <div
                 style={{
                   padding: '0.75rem 1rem',
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid #FECACA',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
                   borderRadius: 'var(--radius-md)',
-                  color: '#991B1B',
+                  color: 'var(--color-danger-text)',
                   fontSize: '0.825rem',
                   display: 'flex',
                   alignItems: 'center',
@@ -979,8 +979,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
             <div
 
               style={{
-                backgroundColor: '#F8FAFC',
-                border: '1px solid #E2E8F0',
+                backgroundColor: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-md)',
                 padding: '0.85rem 1rem',
               }}
@@ -1000,12 +1000,12 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                       width: '28px',
                       height: '28px',
                       borderRadius: 'var(--radius-sm)',
-                      backgroundColor: '#EFF6FF',
+                      backgroundColor: 'var(--color-primary-light)',
                       color: 'var(--color-primary)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      border: '1px solid #BFDBFE',
+                      border: '1px solid var(--color-primary-border)',
                     }}
                   >
                     <Sparkles size={16} />
@@ -1046,10 +1046,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                   style={{
                     marginTop: '0.75rem',
                     padding: '0.5rem 0.75rem',
-                    backgroundColor: '#FEF2F2',
-                    border: '1px solid #FECACA',
+                    backgroundColor: 'var(--color-danger-bg)',
+                    border: '1px solid var(--color-danger-border)',
                     borderRadius: 'var(--radius-sm)',
-                    color: '#991B1B',
+                    color: 'var(--color-danger-text)',
                     fontSize: '0.75rem',
                     display: 'flex',
                     alignItems: 'center',
@@ -1075,7 +1075,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                   <div
                     style={{
                       padding: '0.75rem',
-                      backgroundColor: '#FFFFFF',
+                      backgroundColor: 'var(--bg-main)',
                       borderRadius: 'var(--radius-sm)',
                       border: '1px solid var(--border-color)',
                       lineHeight: 1.5,
@@ -1095,14 +1095,14 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                       gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
                       gap: '0.5rem',
                       padding: '0.5rem',
-                      backgroundColor: '#FFFFFF',
+                      backgroundColor: 'var(--bg-main)',
                       borderRadius: 'var(--radius-sm)',
                       border: '1px solid var(--border-color)',
                     }}
                   >
                     <div>
                       <span style={{ fontSize: '0.675rem', color: 'var(--text-muted)' }}>Risk Level</span>
-                      <div style={{ fontWeight: 700, fontSize: '0.8rem', color: aiAnalysis.risk_assessment.risk_level === 'Critical' ? '#DC2626' : '#D97706' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.8rem', color: aiAnalysis.risk_assessment.risk_level === 'Critical' ? 'var(--color-danger)' : 'var(--color-warning)' }}>
                         {aiAnalysis.risk_assessment.risk_level}
                       </div>
                     </div>
@@ -1131,7 +1131,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                     <div
                       style={{
                         padding: '0.65rem',
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: 'var(--bg-main)',
                         borderRadius: 'var(--radius-sm)',
                         border: '1px solid var(--border-color)',
                       }}
@@ -1146,11 +1146,11 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                             style={{
                               padding: '0.15rem 0.45rem',
                               borderRadius: 'var(--radius-sm)',
-                              backgroundColor: '#EFF6FF',
+                              backgroundColor: 'var(--color-primary-light)',
                               color: 'var(--color-primary)',
                               fontSize: '0.725rem',
                               fontWeight: 600,
-                              border: '1px solid #BFDBFE',
+                              border: '1px solid var(--color-primary-border)',
                             }}
                           >
                             📌 {m.technique_id} — {m.technique_name} ({m.source})
@@ -1165,7 +1165,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                     <div
                       style={{
                         padding: '0.65rem',
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: 'var(--bg-main)',
                         borderRadius: 'var(--radius-sm)',
                         border: '1px solid var(--border-color)',
                       }}
@@ -1195,7 +1195,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
             {/* Structured Incident Response Playbook Checklist (Phase 09 Step 5) */}
             <div
               style={{
-                backgroundColor: '#FFFFFF',
+                backgroundColor: 'var(--bg-main)',
                 border: '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-md)',
                 padding: '1rem',
@@ -1217,12 +1217,12 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                       width: '28px',
                       height: '28px',
                       borderRadius: 'var(--radius-sm)',
-                      backgroundColor: '#ECFDF5',
-                      color: '#059669',
+                      backgroundColor: 'var(--color-emerald-bg)',
+                      color: 'var(--color-emerald)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      border: '1px solid #A7F3D0',
+                      border: '1px solid var(--color-emerald-border)',
                     }}
                   >
                     <ListChecks size={16} />
@@ -1241,9 +1241,9 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                 <div
                   style={{
                     fontSize: '0.7rem',
-                    color: '#65A30D',
-                    backgroundColor: '#F7FEE7',
-                    border: '1px solid #D9F99D',
+                    color: 'var(--color-success-text)',
+                    backgroundColor: 'var(--color-success-bg)',
+                    border: '1px solid var(--color-success-border)',
                     borderRadius: 'var(--radius-sm)',
                     padding: '0.2rem 0.5rem',
                     fontWeight: 600,
@@ -1269,10 +1269,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                   {(
                     [
-                      { key: 'containment', label: '1. Containment', tasks: playbook.playbook_steps.containment || [], color: '#DC2626', border: '#FECACA' },
-                      { key: 'investigation', label: '2. Investigation', tasks: playbook.playbook_steps.investigation || [], color: '#2563EB', border: '#BFDBFE' },
-                      { key: 'eradication', label: '3. Eradication', tasks: playbook.playbook_steps.eradication || [], color: '#D97706', border: '#FDE68A' },
-                      { key: 'recovery', label: '4. Recovery', tasks: playbook.playbook_steps.recovery || [], color: '#059669', border: '#A7F3D0' },
+                      { key: 'containment', label: '1. Containment', tasks: playbook.playbook_steps.containment || [], color: '#DC2626', border: 'var(--color-danger-border)' },
+                      { key: 'investigation', label: '2. Investigation', tasks: playbook.playbook_steps.investigation || [], color: '#2563EB', border: 'var(--color-primary-border)' },
+                      { key: 'eradication', label: '3. Eradication', tasks: playbook.playbook_steps.eradication || [], color: '#D97706', border: 'var(--color-warning-border)' },
+                      { key: 'recovery', label: '4. Recovery', tasks: playbook.playbook_steps.recovery || [], color: '#059669', border: 'var(--color-emerald-border)' },
                     ] as const
                   ).map((phase) => {
                     const completedMap = getCompletedPlaybookSteps();
@@ -1327,8 +1327,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                                   alignItems: 'flex-start',
                                   gap: '0.5rem',
                                   padding: '0.4rem 0.5rem',
-                                  backgroundColor: isCompleted ? '#F0FDF4' : '#FFFFFF',
-                                  border: isCompleted ? '1px solid #BBF7D0' : '1px solid var(--border-color)',
+                                  backgroundColor: isCompleted ? 'var(--color-success-bg)' : 'var(--bg-main)',
+                                  border: isCompleted ? '1px solid var(--color-success-border)' : '1px solid var(--border-color)',
                                   borderRadius: 'var(--radius-sm)',
                                   cursor: isCompleted || !canTriageIncidents ? 'default' : 'pointer',
                                   transition: 'all 150ms ease',
@@ -1337,7 +1337,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                               >
                                 <div style={{ marginTop: '0.1rem', flexShrink: 0 }}>
                                   {isCompleted ? (
-                                    <CheckCircle2 size={16} color="#059669" />
+                                    <CheckCircle2 size={16} color="var(--color-emerald)" />
                                   ) : (
                                     <div
                                       style={{
@@ -1345,7 +1345,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                                         height: '16px',
                                         borderRadius: '3px',
                                         border: '1.5px solid var(--border-color)',
-                                        backgroundColor: '#FFFFFF',
+                                        backgroundColor: 'var(--bg-main)',
                                       }}
                                     />
                                   )}
@@ -1354,7 +1354,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                                   <div
                                     style={{
                                       fontSize: '0.775rem',
-                                      color: isCompleted ? '#166534' : 'var(--text-main)',
+                                      color: isCompleted ? 'var(--color-success-text)' : 'var(--text-main)',
                                       fontWeight: isCompleted ? 500 : 400,
                                       lineHeight: 1.4,
                                     }}
@@ -1365,7 +1365,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                                     <div
                                       style={{
                                         fontSize: '0.675rem',
-                                        color: '#15803D',
+                                        color: 'var(--color-success)',
                                         marginTop: '0.15rem',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -1502,7 +1502,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                 <div
                   style={{
                     padding: '0.75rem 1rem',
-                    backgroundColor: '#F8FAFC',
+                    backgroundColor: 'var(--bg-secondary)',
                     borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border-color)',
                     display: 'flex',
@@ -1556,7 +1556,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                     className={`btn btn-sm ${
                       pendingStatus === 'resolved' ? 'btn-primary' : 'btn-secondary'
                     }`}
-                    style={{ color: pendingStatus === 'resolved' ? '#fff' : '#16A34A' }}
+                    style={{ color: pendingStatus === 'resolved' ? '#fff' : 'var(--color-success)' }}
                     disabled={selectedIncident.status === 'resolved' || isMutating}
                   >
                     <CheckCircle2 size={13} />
@@ -1697,7 +1697,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                   style={{
                     padding: '0.75rem 1rem',
                     marginBottom: '1rem',
-                    backgroundColor: '#F8FAFC',
+                    backgroundColor: 'var(--bg-secondary)',
                     borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--border-color)',
                     display: 'flex',
@@ -1917,10 +1917,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               <div
                 style={{
                   padding: '0.75rem',
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid #FECACA',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
                   borderRadius: 'var(--radius-sm)',
-                  color: '#991B1B',
+                  color: 'var(--color-danger-text)',
                   fontSize: '0.8rem',
                   display: 'flex',
                   alignItems: 'center',
@@ -1953,7 +1953,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
 
             <div>
               <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Analyst Verification Notes & Findings <span style={{ color: '#DC2626' }}>*</span>
+                Analyst Verification Notes & Findings <span style={{ color: 'var(--color-danger)' }}>*</span>
               </label>
               <textarea
                 className="input"
@@ -1973,11 +1973,11 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
             <div
               style={{
                 padding: '0.65rem 0.85rem',
-                backgroundColor: '#FFFBEB',
-                border: '1px solid #FDE68A',
+                backgroundColor: 'var(--color-warning-bg)',
+                border: '1px solid var(--color-warning-border)',
                 borderRadius: 'var(--radius-sm)',
                 fontSize: '0.75rem',
-                color: '#92400E',
+                color: 'var(--color-warning-text)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.5rem',
@@ -2040,7 +2040,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               <LoadingSpinner minHeight="120px" message="Assembling cryptographic evidence packet from database..." />
             </div>
           ) : evidencePacketError ? (
-            <div style={{ padding: '1rem', color: '#991B1B', backgroundColor: '#FEF2F2', borderRadius: 'var(--radius-sm)' }}>
+            <div style={{ padding: '1rem', color: '#991B1B', backgroundColor: 'var(--color-danger-bg)', borderRadius: 'var(--radius-sm)' }}>
               <AlertCircle size={16} style={{ display: 'inline', marginRight: '0.5rem' }} />
               {evidencePacketError}
             </div>
@@ -2049,8 +2049,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               {/* Technical Digest Header */}
               <div
                 style={{
-                  backgroundColor: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
+                  backgroundColor: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-md)',
                   padding: '1rem',
                 }}
@@ -2066,10 +2066,10 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                         fontSize: '0.85rem',
                         fontWeight: 600,
                         color: 'var(--color-primary)',
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: 'var(--bg-main)',
                         padding: '0.4rem 0.6rem',
                         borderRadius: 'var(--radius-sm)',
-                        border: '1px solid #BFDBFE',
+                        border: '1px solid var(--color-primary-border)',
                         marginTop: '0.25rem',
                         wordBreak: 'break-all',
                       }}
@@ -2087,7 +2087,7 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                     }}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginTop: '1.25rem' }}
                   >
-                    {copiedDigest ? <Check size={13} color="#059669" /> : <Copy size={13} />}
+                    {copiedDigest ? <Check size={13} color="var(--color-emerald)" /> : <Copy size={13} />}
                     <span>{copiedDigest ? 'Copied' : 'Copy Hash'}</span>
                   </button>
                 </div>
@@ -2103,11 +2103,11 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
               <div
                 style={{
                   padding: '0.65rem 0.85rem',
-                  backgroundColor: '#FEF3C7',
-                  border: '1px solid #FCD34D',
+                  backgroundColor: 'var(--color-warning-bg)',
+                  border: '1px solid var(--color-warning-border)',
                   borderRadius: 'var(--radius-sm)',
                   fontSize: '0.75rem',
-                  color: '#78350F',
+                  color: 'var(--color-warning-text)',
                   display: 'flex',
                   alignItems: 'flex-start',
                   gap: '0.5rem',
@@ -2156,8 +2156,8 @@ export const IncidentsPage: React.FC<IncidentsPageProps> = ({
                 <div
                   style={{
                     padding: '0.75rem',
-                    backgroundColor: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
+                    backgroundColor: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-color)',
                     borderRadius: 'var(--radius-sm)',
                     fontSize: '0.725rem',
                     color: 'var(--text-secondary)',

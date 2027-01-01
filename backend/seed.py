@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.database import engine, SessionLocal, Base
 from app.models import (
+    AccountActionToken,
     AlertNotification,
     AuditLog,
     DetectionRule,
@@ -47,11 +48,8 @@ from app.models import (
     User,
     UserPreference,
 )
-from app.services.auth import hash_password
 from app.services.detection import compute_audit_hash
 from app.routers.threat_intel import ensure_default_indicators
-
-DEMO_USERNAMES = ("rajratna", "analyst_marcus", "auditor_elena")
 
 
 # ---------------------------------------------------------------------------
@@ -171,19 +169,9 @@ def seed(db: Optional[Session] = None, reset_all_users: bool = False):
         db.query(IntegrationConnector).delete()
         db.query(RevokedToken).delete()
         if reset_all_users:
+            db.query(AccountActionToken).delete()
             db.query(UserPreference).delete()
             db.query(User).delete()
-        else:
-            # Preserve any non-demo user accounts created outside demo seeding
-            demo_user_ids = [
-                row[0]
-                for row in db.query(User.id).filter(User.username.in_(DEMO_USERNAMES)).all()
-            ]
-            if demo_user_ids:
-                db.query(UserPreference).filter(
-                    UserPreference.user_id.in_(demo_user_ids)
-                ).delete(synchronize_session=False)
-            db.query(User).filter(User.username.in_(DEMO_USERNAMES)).delete(synchronize_session=False)
         db.query(AuditLog).delete()
         db.query(DetectionRule).delete()
         db.query(ThreatIndicator).delete()
@@ -191,42 +179,9 @@ def seed(db: Optional[Session] = None, reset_all_users: bool = False):
         db.commit()
 
         # ---- Users ------------------------------------------------------
-        print("👤  Inserting default security personnel (RBAC tiers)...")
-        demo_users = [
-            User(
-                id=_uid(),
-                username="rajratna",
-                email="rajratna@cybershield.local",
-                hashed_password=hash_password("CyberShield2026!Secure"),
-                full_name="Rajratna",
-                role="admin",
-                is_active=True,
-                created_at=_ts(72),
-            ),
-            User(
-                id=_uid(),
-                username="analyst_marcus",
-                email="marcus@cybershield.local",
-                hashed_password=hash_password("CyberShield2026!Analyst"),
-                full_name="Marcus Vance",
-                role="security_analyst",
-                is_active=True,
-                created_at=_ts(48),
-            ),
-            User(
-                id=_uid(),
-                username="auditor_elena",
-                email="elena@cybershield.local",
-                hashed_password=hash_password("CyberShield2026!Viewer"),
-                full_name="Elena Rostova",
-                role="viewer",
-                is_active=True,
-                created_at=_ts(24),
-            ),
-        ]
-        db.add_all(demo_users)
-        db.commit()
-        print(f"   ✓ {len(demo_users)} demo operator accounts inserted (admin, security_analyst, viewer).")
+        # Hardcoded demo users and plaintext passwords have been removed.
+        # Existing user accounts are preserved across default seed runs.
+        print("👤  Preserving existing user accounts (no default demo credentials created).")
 
 
         # ---- Security Events --------------------------------------------

@@ -50,7 +50,7 @@ const GROUP_CONFIG: Array<{
   {
     key: 'detection_rules',
     label: 'Detection Rules',
-    entityIcon: <Shield size={14} color="#4F46E5" />,
+    entityIcon: <Shield size={14} color="var(--accent-indigo)" />,
   },
 ];
 
@@ -153,7 +153,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.45)',
+        backgroundColor: 'var(--backdrop-bg)',
         backdropFilter: 'blur(3px)',
         zIndex: 9999,
         display: 'flex',
@@ -172,7 +172,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           padding: 0,
           display: 'flex',
           flexDirection: 'column',
-          backgroundColor: '#FFFFFF',
+          backgroundColor: 'var(--bg-main)',
           border: '1px solid var(--border-color)',
           boxShadow: 'var(--shadow-lg)',
           overflow: 'hidden',
@@ -186,7 +186,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             gap: '0.75rem',
             padding: '0.9rem 1.1rem',
             borderBottom: '1px solid var(--border-color)',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: 'var(--bg-main)',
           }}
         >
           {state.isLoading ? (
@@ -293,9 +293,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 margin: '0.5rem 0',
                 padding: '1rem',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: state.isUnauthorized ? '#FFFBEB' : '#FEF2F2',
-                border: state.isUnauthorized ? '1px solid #FDE68A' : '1px solid #FECACA',
-                color: state.isUnauthorized ? '#92400E' : '#991B1B',
+                backgroundColor: state.isUnauthorized ? 'var(--color-warning-bg)' : 'var(--color-danger-bg)',
+                border: state.isUnauthorized ? '1px solid var(--color-warning-border)' : '1px solid var(--color-danger-border)',
+                color: state.isUnauthorized ? 'var(--color-warning-text)' : 'var(--color-danger-text)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -390,7 +390,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                             border: isSelected
                               ? '1px solid var(--color-primary-border)'
                               : '1px solid transparent',
-                            backgroundColor: isSelected ? 'var(--color-primary-light)' : '#FFFFFF',
+                            backgroundColor: isSelected ? 'var(--color-primary-light)' : 'var(--bg-main)',
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
@@ -494,7 +494,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 };
 
 const kbdStyle: React.CSSProperties = {
-  backgroundColor: '#FFFFFF',
+  backgroundColor: 'var(--bg-main)',
   border: '1px solid var(--border-color)',
   borderRadius: '4px',
   padding: '0.05rem 0.35rem',

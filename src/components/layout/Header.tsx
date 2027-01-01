@@ -7,12 +7,15 @@ import {
   ShieldCheck,
   ChevronDown,
   LogOut,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import type { PageId } from '../../types';
 import { normalizeUserRole } from '../../types';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/useNotifications';
+import { useTheme } from '../../context/useTheme';
 import { getSearchShortcutLabel } from '../common/globalSearchStore';
 
 interface HeaderProps {
@@ -25,63 +28,63 @@ interface HeaderProps {
 const PAGE_METADATA: Record<PageId, { title: string; category: string; description: string }> = {
   overview: {
     title: 'Overview Dashboard',
-    category: 'Security Operations',
+    category: 'Monitor',
     description: 'Enterprise SIEM telemetry, active detections, and real-time response posture.',
   },
   events: {
-    title: 'Security Events Ingestion',
-    category: 'Security Operations',
-    description: 'Raw & normalized security event log streams across all enterprise endpoints and network sensors.',
+    title: 'Security Events',
+    category: 'Monitor',
+    description: 'Raw and normalized security event log streams across endpoints and network sensors.',
+  },
+  alerts: {
+    title: 'Alert Dispatch',
+    category: 'Monitor',
+    description: 'Critical notifications, escalation queues, and alert acknowledgment status.',
+  },
+  incidents: {
+    title: 'Incident Management',
+    category: 'Investigate',
+    description: 'Active cybersecurity cases, forensic timelines, containment states, and analyst workflows.',
   },
   detection: {
-    title: 'Threat Detection Engine',
-    category: 'Detection & Analysis',
+    title: 'Threat Detection',
+    category: 'Investigate',
     description: 'Deterministic security rules, velocity thresholds, and MITRE ATT&CK technique mapping.',
   },
   intelligence: {
-    title: 'Threat Intelligence (CTI)',
-    category: 'Detection & Analysis',
-    description: 'Global indicator feeds, adversary tracking, reputation lookups, and CVE vulnerability radar.',
-  },
-  incidents: {
-    title: 'Incident Management & Triage',
-    category: 'Response & Remediation',
-    description: 'Active cybersecurity cases, forensic timelines, containment states, and analyst workflows.',
+    title: 'Threat Intelligence',
+    category: 'Investigate',
+    description: 'Global indicator feeds, adversary context, reputation lookups, and IOC blocking.',
   },
   assistant: {
     title: 'AI Investigation Assistant',
-    category: 'AI Security Copilot',
-    description: 'Context-aware LLM analysis, MITRE correlation synthesis, and automated playbook drafting.',
-  },
-  alerts: {
-    title: 'Real-Time Alert Dispatch',
-    category: 'Response & Remediation',
-    description: 'Critical notifications, escalation matrices, and external webhook integrations.',
+    category: 'Investigate',
+    description: 'Rule-based SOC triage analysis, MITRE correlation, and playbook recommendations from backend records.',
   },
   reports: {
-    title: 'Security & Compliance Reports',
-    category: 'Governance & Audit',
-    description: 'Executive SOC performance summaries, audit-ready ISO 27001 / SOC 2 posture reports.',
+    title: 'Security Reports',
+    category: 'Govern',
+    description: 'Executive SOC performance summaries and audit-ready compliance posture reports.',
   },
   audit: {
-    title: 'Immutable Audit Trail',
-    category: 'Governance & Audit',
+    title: 'Audit Logs',
+    category: 'Govern',
     description: 'Cryptographically hashed records of analyst decisions, API queries, and containment actions.',
   },
   team: {
-    title: 'Team & Role-Based Access (RBAC)',
-    category: 'Platform Administration',
+    title: 'Team & Access',
+    category: 'Admin',
     description: 'SOC roster, analyst permission tiers, role-based access control, and JWT session credentials.',
   },
   integrations: {
-    title: 'Security Integrations Hub',
-    category: 'Platform Administration',
-    description: 'Connected telemetry connectors across AWS, CrowdStrike, Suricata, Okta, and Splunk.',
+    title: 'Integrations',
+    category: 'Admin',
+    description: 'Configured telemetry connectors across cloud, endpoint, network, and identity sources.',
   },
   settings: {
-    title: 'Platform Settings & Policies',
-    category: 'Platform Administration',
-    description: 'Persisted user workspace preferences, display defaults, and platform policy transparency.',
+    title: 'Settings',
+    category: 'Admin',
+    description: 'Theme preferences, persisted workspace defaults, and platform policy transparency.',
   },
 };
 
@@ -93,12 +96,14 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const { unreadCount, hasLoaded: notificationsLoaded, error: notificationsError } = useNotifications();
+  const { resolvedTheme, setPreference } = useTheme();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [isBackendHealthy, setIsBackendHealthy] = useState<boolean | null>(null);
   const meta = PAGE_METADATA[activePage];
   const unreadAlertsCount = notificationsLoaded && !notificationsError ? unreadCount : 0;
   const shortcutLabel = getSearchShortcutLabel();
   const normalizedRoleLabel = normalizeUserRole(user?.role).replace('_', ' ').toUpperCase();
+  const isDark = resolvedTheme === 'dark';
 
   useEffect(() => {
     let isMounted = true;
@@ -119,7 +124,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header
       style={{
         height: 'var(--header-height)',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: 'var(--bg-main)',
         borderBottom: '1px solid var(--border-color)',
         padding: '0 1.5rem',
         display: 'flex',
@@ -128,11 +133,13 @@ export const Header: React.FC<HeaderProps> = ({
         position: 'sticky',
         top: 0,
         zIndex: 30,
+        transition: 'background-color 200ms ease, border-color 200ms ease',
       }}
     >
       {/* Left: Mobile Toggle & Breadcrumbs */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 }}>
         <button
+          type="button"
           onClick={onToggleSidebar}
           className="btn-icon mobile-menu-btn"
           aria-label="Toggle navigation menu"
@@ -141,8 +148,8 @@ export const Header: React.FC<HeaderProps> = ({
           <Menu size={18} />
         </button>
 
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.725rem', color: 'var(--text-muted)' }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
             <span>CyberShield</span>
             <span>/</span>
             <span>{meta.category}</span>
@@ -154,8 +161,11 @@ export const Header: React.FC<HeaderProps> = ({
               fontSize: '1.05rem',
               fontWeight: 700,
               color: 'var(--text-main)',
-              margin: '0.1rem 0 0 0',
+              margin: '0.05rem 0 0 0',
               fontFamily: 'var(--font-display)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
             {meta.title}
@@ -163,10 +173,10 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Right Controls: Search, Threat Status, Alerts, Profile */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+      {/* Right Controls: Search, Status, Theme Switch, Alerts, Profile */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
         {/* Global Search Trigger */}
-        <div style={{ width: '260px' }} className="header-search">
+        <div style={{ width: '248px' }} className="header-search">
           <button
             type="button"
             onClick={onOpenSearch}
@@ -190,7 +200,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.borderColor = 'var(--color-primary-border)';
-              e.currentTarget.style.backgroundColor = '#FFFFFF';
+              e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.borderColor = 'var(--border-color)';
@@ -200,7 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
               <Search size={15} color="var(--text-muted)" />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Search incidents, events, rules...
+                Search incidents, events...
               </span>
             </span>
             <kbd
@@ -208,7 +218,7 @@ export const Header: React.FC<HeaderProps> = ({
                 fontSize: '0.65rem',
                 fontWeight: 600,
                 color: 'var(--text-muted)',
-                backgroundColor: '#FFFFFF',
+                backgroundColor: 'var(--bg-main)',
                 border: '1px solid var(--border-color)',
                 padding: '0.1rem 0.35rem',
                 borderRadius: '4px',
@@ -238,13 +248,13 @@ export const Header: React.FC<HeaderProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: '0.45rem',
-            padding: '0.35rem 0.75rem',
+            padding: '0.35rem 0.72rem',
             borderRadius: 'var(--radius-full)',
-            backgroundColor: isBackendHealthy === false ? '#FFFBEB' : '#F0FDF4',
-            border: isBackendHealthy === false ? '1px solid #FEF3C7' : '1px solid #DCFCE7',
-            fontSize: '0.725rem',
+            backgroundColor: isBackendHealthy === false ? 'var(--color-warning-bg)' : 'var(--color-success-bg)',
+            border: isBackendHealthy === false ? '1px solid var(--color-warning-border)' : '1px solid var(--color-success-border)',
+            fontSize: '0.72rem',
             fontWeight: 600,
-            color: isBackendHealthy === false ? '#D97706' : '#16A34A',
+            color: isBackendHealthy === false ? 'var(--color-warning)' : 'var(--color-success)',
           }}
           className="header-status-pill"
           title={isBackendHealthy === false ? 'FastAPI backend unreachable' : 'FastAPI + SQLite operational'}
@@ -254,21 +264,35 @@ export const Header: React.FC<HeaderProps> = ({
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              backgroundColor: isBackendHealthy === false ? '#D97706' : '#16A34A',
+              backgroundColor: isBackendHealthy === false ? 'var(--color-warning)' : 'var(--color-success)',
               boxShadow:
                 isBackendHealthy === false
-                  ? '0 0 0 2px rgba(217, 119, 6, 0.2)'
-                  : '0 0 0 2px rgba(22, 163, 74, 0.2)',
+                  ? '0 0 0 2px var(--color-warning-bg)'
+                  : '0 0 0 2px var(--color-success-bg)',
             }}
           />
           <span>{isBackendHealthy === false ? 'API Offline' : 'SOC Operational'}</span>
         </div>
 
+        {/* Light / Dark Theme Toggle */}
+        <button
+          type="button"
+          onClick={() => setPreference(isDark ? 'light' : 'dark')}
+          className="btn-icon"
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          aria-pressed={isDark}
+          title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {isDark ? <Sun size={17} /> : <Moon size={17} />}
+        </button>
+
         {/* Notification Bell */}
         <button
+          type="button"
           onClick={onOpenNotifications}
           className="btn-icon"
           style={{ position: 'relative' }}
+          aria-label="Open security alerts drawer"
           title="Security Alerts Dispatch"
         >
           <Bell size={17} />
@@ -276,19 +300,20 @@ export const Header: React.FC<HeaderProps> = ({
             <span
               style={{
                 position: 'absolute',
-                top: '-2px',
-                right: '-2px',
-                width: '18px',
+                top: '-3px',
+                right: '-3px',
+                minWidth: '18px',
                 height: '18px',
+                padding: '0 4px',
                 backgroundColor: 'var(--severity-critical)',
                 color: '#FFFFFF',
                 fontSize: '0.65rem',
                 fontWeight: 700,
-                borderRadius: '50%',
+                borderRadius: 'var(--radius-full)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                border: '2px solid #FFFFFF',
+                border: '2px solid var(--bg-main)',
               }}
             >
               {unreadAlertsCount}
@@ -299,34 +324,37 @@ export const Header: React.FC<HeaderProps> = ({
         {/* User Identity Preview Dropdown Area */}
         <div style={{ position: 'relative' }}>
           <button
+            type="button"
             onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+            aria-expanded={profileDropdownOpen}
+            aria-haspopup="menu"
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.65rem',
-              padding: '0.3rem 0.65rem',
+              gap: '0.55rem',
+              padding: '0.28rem 0.6rem',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--border-color)',
-              background: '#FFFFFF',
+              background: 'var(--bg-main)',
               cursor: 'pointer',
               transition: 'background var(--transition-fast)',
             }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-hover)')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-main)')}
           >
             <div
               style={{
                 width: '28px',
                 height: '28px',
                 borderRadius: '50%',
-                backgroundColor: '#EFF6FF',
+                backgroundColor: 'var(--color-primary-light)',
                 color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontWeight: 700,
                 fontSize: '0.725rem',
-                border: '1px solid #BFDBFE',
+                border: '1px solid var(--color-primary-border)',
               }}
             >
               {(user?.fullName || user?.username || 'R').charAt(0).toUpperCase()}
@@ -346,6 +374,7 @@ export const Header: React.FC<HeaderProps> = ({
           {profileDropdownOpen && (
             <div
               className="card"
+              role="menu"
               style={{
                 position: 'absolute',
                 right: 0,
@@ -354,11 +383,12 @@ export const Header: React.FC<HeaderProps> = ({
                 padding: '0.5rem',
                 boxShadow: 'var(--shadow-lg)',
                 zIndex: 60,
+                backgroundColor: 'var(--bg-elevated)',
               }}
               onClick={() => setProfileDropdownOpen(false)}
             >
               <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--border-color)', marginBottom: '0.35rem' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main)' }}>
                   {user?.fullName || user?.username || 'Rajratna'}
                 </div>
                 <div style={{ fontSize: '0.725rem', color: 'var(--text-secondary)' }}>
@@ -374,7 +404,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span>RBAC Enforced ({normalizedRoleLabel})</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0.5rem', fontSize: '0.775rem', color: 'var(--text-secondary)' }}>
-                  <CheckCircle2 size={14} color="#16A34A" />
+                  <CheckCircle2 size={14} color="var(--color-success)" />
                   <span>Session Key: Valid (JWT + bcrypt)</span>
                 </div>
                 <button
@@ -394,14 +424,14 @@ export const Header: React.FC<HeaderProps> = ({
                     border: 'none',
                     background: 'none',
                     cursor: 'pointer',
-                    color: '#DC2626',
+                    color: 'var(--color-danger)',
                     fontSize: '0.775rem',
                     fontWeight: 600,
                     marginTop: '0.35rem',
                     borderTop: '1px solid var(--border-color)',
                     textAlign: 'left',
                   }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FEF2F2')}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-danger-bg)')}
                   onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                 >
                   <LogOut size={14} />

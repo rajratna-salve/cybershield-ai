@@ -259,6 +259,33 @@ class RevokedToken(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
 
 
+class AccountActionToken(Base):
+    """
+    Single-use, expiring, SHA-256 hashed action tokens for account invitations
+    and password resets. Raw tokens are never persisted in the database.
+    """
+
+    __tablename__ = "account_action_tokens"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(
+        String(64),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    purpose = Column(String(32), nullable=False, index=True)  # "invite" | "password_reset"
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    requested_by = Column(String(64), nullable=True)
+
+
 class ThreatIndicator(Base):
     """
     Curated Threat Intelligence Indicator (IOC) model.

@@ -15,7 +15,9 @@ import { api } from '../api/client';
 import { useNotifications } from '../context/useNotifications';
 import { Badge } from '../components/common/Badge';
 import { DemoNotice } from '../components/common/DemoNotice';
+import { EmptyState } from '../components/common/EmptyState';
 import { ErrorMessage } from '../components/common/ErrorMessage';
+import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { Modal } from '../components/common/Modal';
 import type {
   AlertNotificationApiResponse,
@@ -52,10 +54,20 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
 
   // Action states
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [silenceModalAlert, setSilenceModalAlert] = useState<AlertNotificationApiResponse | null>(null);
   const [silenceDuration, setSilenceDuration] = useState<number>(60);
   const [silenceReason, setSilenceReason] = useState<string>('');
+  const [silenceError, setSilenceError] = useState<string | null>(null);
   const [silenceSubmitting, setSilenceSubmitting] = useState<boolean>(false);
+  const [debouncedSearch, setDebouncedSearch] = useState<string>(initialSearchTerm || '');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   const fetchAlertsAndSummary = useCallback(async () => {
     setIsLoading(true);
@@ -68,7 +80,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
           channel: channelFilter !== 'all' ? channelFilter : undefined,
           status: statusFilter !== 'all' ? statusFilter : undefined,
           severity: severityFilter !== 'all' ? severityFilter : undefined,
-          search: searchTerm.trim() ? searchTerm.trim() : undefined,
+          search: debouncedSearch.trim() ? debouncedSearch.trim() : undefined,
         }),
         api.getAlertSummary(),
       ]);
@@ -80,7 +92,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [searchTerm, channelFilter, statusFilter, severityFilter]);
+  }, [debouncedSearch, channelFilter, statusFilter, severityFilter]);
 
   useEffect(() => {
     fetchAlertsAndSummary();
@@ -88,6 +100,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
 
   const handleAcknowledge = async (alertId: string) => {
     setActionLoadingId(alertId);
+    setActionError(null);
     try {
       const updated = await api.acknowledgeAlert(alertId);
       setAlerts((prev) => prev.map((a) => (a.id === alertId ? updated : a)));
@@ -96,7 +109,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
       void refreshNotifications();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to acknowledge alert.';
-      alert(msg);
+      setActionError(msg);
     } finally {
       setActionLoadingId(null);
     }
@@ -106,11 +119,12 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
     e.preventDefault();
     if (!silenceModalAlert) return;
     if (silenceReason.trim().length < 3) {
-      alert('Please enter a valid justification for muting recurrence (min 3 characters).');
+      setSilenceError('Please enter a valid justification for muting recurrence (min 3 characters).');
       return;
     }
 
     setSilenceSubmitting(true);
+    setSilenceError(null);
     try {
       const updated = await api.silenceAlert(silenceModalAlert.id, {
         silence_duration_minutes: silenceDuration,
@@ -123,7 +137,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
       void refreshNotifications();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to silence alert.';
-      alert(msg);
+      setSilenceError(msg);
     } finally {
       setSilenceSubmitting(false);
     }
@@ -131,6 +145,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
 
   const handleResolve = async (alertId: string) => {
     setActionLoadingId(alertId);
+    setActionError(null);
     try {
       const updated = await api.resolveAlert(alertId);
       setAlerts((prev) => prev.map((a) => (a.id === alertId ? updated : a)));
@@ -138,7 +153,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
       void refreshNotifications();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to resolve alert.';
-      alert(msg);
+      setActionError(msg);
     } finally {
       setActionLoadingId(null);
     }
@@ -155,6 +170,34 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
       <DemoNotice customMessage="Simulated External Alert Delivery — Database-backed alert notification pipeline. Alert lifecycle states and audit logs persist in the database; PagerDuty, Slack, Email, and Webhook deliveries are simulated locally with no external network transmission." />
 
       {error && <ErrorMessage message={error} onRetry={fetchAlertsAndSummary} />}
+
+      {actionError && (
+        <div
+          role="alert"
+          style={{
+            padding: '0.75rem 1rem',
+            backgroundColor: 'var(--color-danger-bg)',
+            border: '1px solid var(--color-danger-border)',
+            borderRadius: 'var(--radius-md)',
+            color: 'var(--color-danger-text)',
+            fontSize: '0.825rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+          }}
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss alert error"
+            onClick={() => setActionError(null)}
+            style={{ background: 'none', border: 'none', color: 'var(--color-danger-text)', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Overview Cards */}
       <div className="grid-3">
@@ -226,6 +269,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               style={{ width: '150px' }}
               value={channelFilter}
               onChange={(e) => setChannelFilter(e.target.value)}
+              aria-label="Filter alerts by channel"
             >
               <option value="all">All Channels</option>
               <option value="PagerDuty">PagerDuty</option>
@@ -239,6 +283,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               style={{ width: '150px' }}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter alerts by status"
             >
               <option value="all">All Statuses</option>
               <option value="dispatched">Dispatched</option>
@@ -252,6 +297,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               style={{ width: '130px' }}
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
+              aria-label="Filter alerts by severity"
             >
               <option value="all">All Severities</option>
               <option value="critical">Critical</option>
@@ -272,6 +318,20 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
           </div>
         </div>
 
+        {isLoading && alerts.length === 0 ? (
+          <LoadingSpinner message="Loading live alert notifications..." />
+        ) : alerts.length === 0 ? (
+          <EmptyState
+            title="No Alerts Found"
+            description="No alerts match the selected filter criteria."
+            onReset={() => {
+              setSearchTerm('');
+              setChannelFilter('all');
+              setStatusFilter('all');
+              setSeverityFilter('all');
+            }}
+          />
+        ) : (
         <div className="table-container">
           <table className="table">
             <thead>
@@ -285,20 +345,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {isLoading && alerts.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
-                    Loading live alert notifications...
-                  </td>
-                </tr>
-              ) : alerts.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
-                    No alerts matching the selected filter criteria.
-                  </td>
-                </tr>
-              ) : (
-                alerts.map((alertItem) => (
+              {alerts.map((alertItem) => (
                   <tr key={alertItem.id}>
                     <td>
                       <div style={{ fontWeight: 600, fontSize: '0.8rem' }}>{alertItem.id}</div>
@@ -340,9 +387,9 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                             alertItem.status === 'dispatched'
                               ? 'var(--severity-critical)'
                               : alertItem.status === 'acknowledged'
-                              ? '#16A34A'
+                              ? 'var(--color-success)'
                               : alertItem.status === 'muted'
-                              ? '#CA8A04'
+                              ? 'var(--color-warning)'
                               : 'var(--text-muted)',
                         }}
                       >
@@ -357,7 +404,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                         </div>
                       )}
                       {alertItem.silence_reason && (
-                        <div style={{ fontSize: '0.7rem', color: '#CA8A04', marginTop: '0.15rem' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--color-warning)', marginTop: '0.15rem' }}>
                           Muted: {alertItem.silence_reason}
                         </div>
                       )}
@@ -381,6 +428,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                             onClick={() => {
                               setSilenceModalAlert(alertItem);
                               setSilenceReason('');
+                              setSilenceError(null);
                             }}
                             className="btn btn-ghost btn-sm"
                             title="Mute alert recurrence"
@@ -402,11 +450,11 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
-              )}
+                ))}
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Silence/Mute Recurrence Modal */}
@@ -418,11 +466,27 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
           subtitle="Suppress repeated notifications for this finding during maintenance or triage."
         >
           <form onSubmit={handleSilenceSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {silenceError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '0.65rem 0.85rem',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
+                  borderRadius: 'var(--radius-sm)',
+                  color: 'var(--color-danger-text)',
+                  fontSize: '0.8rem',
+                }}
+              >
+                {silenceError}
+              </div>
+            )}
             <div>
-              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+              <label htmlFor="silence-duration-select" style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
                 Suppression Duration
               </label>
               <select
+                id="silence-duration-select"
                 className="select"
                 style={{ width: '100%' }}
                 value={silenceDuration}
@@ -438,10 +502,11 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
+              <label htmlFor="silence-reason-textarea" style={{ fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '0.35rem' }}>
                 Justification & Triage Notes <span style={{ color: 'var(--severity-critical)' }}>*</span>
               </label>
               <textarea
+                id="silence-reason-textarea"
                 className="input"
                 style={{ width: '100%', minHeight: '80px', resize: 'vertical' }}
                 placeholder="e.g., Scheduled penetration testing on subnet; secondary firewall rules active."

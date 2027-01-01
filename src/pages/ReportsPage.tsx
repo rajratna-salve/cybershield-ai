@@ -7,7 +7,6 @@ import {
   RefreshCw,
   Plus,
   AlertCircle,
-  Shield,
   Clock,
   Info,
   Server,
@@ -19,7 +18,9 @@ import {
 import { api } from '../api/client';
 import { Badge } from '../components/common/Badge';
 import { DemoNotice } from '../components/common/DemoNotice';
+import { EmptyState } from '../components/common/EmptyState';
 import { ErrorMessage } from '../components/common/ErrorMessage';
+import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { Modal } from '../components/common/Modal';
 import type {
   SOCMetricsApiResponse,
@@ -59,6 +60,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
   // Download status tracking
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadSuccessMessage, setDownloadSuccessMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -100,13 +102,14 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
 
   const handleDownload = async (report: GeneratedReportApiResponse) => {
     setDownloadingId(report.id);
+    setActionError(null);
     try {
       await api.downloadReport(report.id);
       setDownloadSuccessMessage(`Downloaded "${report.title}" successfully.`);
       setTimeout(() => setDownloadSuccessMessage(null), 4000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Download failed.';
-      alert(msg);
+      setActionError(msg);
     } finally {
       setDownloadingId(null);
     }
@@ -165,12 +168,12 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
   const getFormatIcon = (format: string) => {
     switch (format.toLowerCase()) {
       case 'json':
-        return <FileCode size={15} color="#2563EB" />;
+        return <FileCode size={15} color="var(--color-primary)" />;
       case 'csv':
-        return <FileSpreadsheet size={15} color="#16A34A" />;
+        return <FileSpreadsheet size={15} color="var(--color-success)" />;
       case 'html':
       default:
-        return <FileCheck size={15} color="#D97706" />;
+        return <FileCheck size={15} color="var(--color-warning)" />;
     }
   };
 
@@ -191,7 +194,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <DemoNotice customMessage="Phase 10.2: Database-derived SOC metrics (MTTD/MTTC/MTTR) and authentic downloadable reports (Executive Ops, Compliance Audit, MITRE Posture, Incident Post-Mortem in JSON, CSV, and HTML with print-ready PDF support)." />
+      <DemoNotice customMessage="Database-derived SOC metrics (MTTD/MTTC/MTTR) and downloadable reports (Executive Ops, Compliance Audit, MITRE Posture, Incident Post-Mortem in JSON, CSV, and printable HTML)." />
 
       {/* Header Actions */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
@@ -226,20 +229,52 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
 
       {downloadSuccessMessage && (
         <div
+          role="status"
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: '#F0FDF4',
-            color: '#166534',
+            backgroundColor: 'var(--color-success-bg)',
+            color: 'var(--color-success-text)',
             borderRadius: 'var(--radius-md)',
-            border: '1px solid #BBF7D0',
+            border: '1px solid var(--color-success-border)',
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
             fontSize: '0.875rem',
           }}
         >
-          <CheckCircle size={16} color="#16A34A" />
+          <CheckCircle size={16} color="var(--color-success)" />
           <span>{downloadSuccessMessage}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          style={{
+            padding: '0.75rem 1rem',
+            backgroundColor: 'var(--color-danger-bg)',
+            color: 'var(--color-danger-text)',
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--color-danger-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            fontSize: '0.875rem',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+            <AlertCircle size={16} />
+            <span>{actionError}</span>
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss report error"
+            onClick={() => setActionError(null)}
+            style={{ background: 'none', border: 'none', color: 'var(--color-danger-text)', cursor: 'pointer' }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -424,12 +459,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
           </div>
 
           {/* Filters */}
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="select-input select-sm"
-              style={{ fontSize: '0.8rem' }}
+              className="select"
+              aria-label="Filter reports by type"
+              style={{ width: '210px', fontSize: '0.8rem', padding: '0.4rem 0.65rem' }}
             >
               <option value="all">All Report Types</option>
               <option value="executive_ops">Executive Operations</option>
@@ -441,8 +477,9 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
             <select
               value={formatFilter}
               onChange={(e) => setFormatFilter(e.target.value)}
-              className="select-input select-sm"
-              style={{ fontSize: '0.8rem' }}
+              className="select"
+              aria-label="Filter reports by format"
+              style={{ width: '165px', fontSize: '0.8rem', padding: '0.4rem 0.65rem' }}
             >
               <option value="all">All Formats</option>
               <option value="html">HTML (Print to PDF)</option>
@@ -453,35 +490,16 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
         </div>
 
         {isLoading ? (
-          <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-secondary)' }}>
-            <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 0.5rem auto' }} />
-            <p style={{ margin: 0 }}>Loading reports and audit artifacts...</p>
-          </div>
+          <LoadingSpinner message="Loading reports and audit artifacts..." />
         ) : reports.length === 0 ? (
-          <div
-            style={{
-              padding: '2.5rem',
-              textAlign: 'center',
-              backgroundColor: 'var(--bg-secondary)',
-              borderRadius: 'var(--radius-md)',
-              border: '1px dashed var(--border-color)',
+          <EmptyState
+            title="No Reports Found"
+            description="No reports match your selected filters. Generate a new report using the button above."
+            onReset={() => {
+              setTypeFilter('all');
+              setFormatFilter('all');
             }}
-          >
-            <Shield size={32} color="var(--text-muted)" style={{ margin: '0 auto 0.75rem auto' }} />
-            <h4 style={{ margin: '0 0 0.25rem 0', fontWeight: 700 }}>No Reports Found</h4>
-            <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              No reports match your selected filters. Generate a new report using the button above.
-            </p>
-            <button
-              onClick={() => {
-                setTypeFilter('all');
-                setFormatFilter('all');
-              }}
-              className="btn btn-secondary btn-sm"
-            >
-              Clear Filters
-            </button>
-          </div>
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             {reports.map((report) => (
@@ -514,7 +532,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
                         fontWeight: 600,
                         padding: '0.15rem 0.45rem',
                         borderRadius: 'var(--radius-sm)',
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: 'var(--bg-main)',
                         border: '1px solid var(--border-color)',
                         color: 'var(--text-secondary)',
                       }}
@@ -573,10 +591,10 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
               <div
                 style={{
                   padding: '0.75rem',
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid #FEE2E2',
+                  backgroundColor: 'var(--color-danger-bg)',
+                  border: '1px solid var(--color-danger-border)',
                   borderRadius: 'var(--radius-sm)',
-                  color: '#991B1B',
+                  color: 'var(--color-danger-text)',
                   fontSize: '0.85rem',
                   display: 'flex',
                   alignItems: 'center',
@@ -589,13 +607,14 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
             )}
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+              <label htmlFor="report-type-select" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.35rem', color: 'var(--text-main)' }}>
                 Report Type
               </label>
               <select
+                id="report-type-select"
                 value={generateType}
                 onChange={(e) => setGenerateType(e.target.value as ReportGeneratePayload['report_type'])}
-                className="select-input"
+                className="select"
                 style={{ width: '100%' }}
                 disabled={isGenerating}
               >
@@ -608,14 +627,15 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
 
             {generateType === 'incident_postmortem' && (
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                <label htmlFor="report-incident-input" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.35rem', color: 'var(--text-main)' }}>
                   Target Incident
                 </label>
                 {incidents.length > 0 ? (
                   <select
+                    id="report-incident-input"
                     value={selectedIncidentId}
                     onChange={(e) => setSelectedIncidentId(e.target.value)}
-                    className="select-input"
+                    className="select"
                     style={{ width: '100%' }}
                     disabled={isGenerating}
                   >
@@ -627,11 +647,12 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
                   </select>
                 ) : (
                   <input
+                    id="report-incident-input"
                     type="text"
                     value={selectedIncidentId}
                     onChange={(e) => setSelectedIncidentId(e.target.value)}
                     placeholder="e.g. INC-2026-001"
-                    className="text-input"
+                    className="input"
                     style={{ width: '100%' }}
                     disabled={isGenerating}
                   />
@@ -640,20 +661,22 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
             )}
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+              <span style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.35rem', color: 'var(--text-main)' }}>
                 Export Format
-              </label>
+              </span>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
                 {(['html', 'json', 'csv'] as const).map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
+                    aria-pressed={generateFormat === fmt}
                     onClick={() => setGenerateFormat(fmt)}
                     style={{
                       padding: '0.6rem',
                       borderRadius: 'var(--radius-sm)',
                       border: generateFormat === fmt ? '2px solid var(--color-primary)' : '1px solid var(--border-color)',
-                      backgroundColor: generateFormat === fmt ? '#EFF6FF' : 'var(--bg-secondary)',
+                      backgroundColor: generateFormat === fmt ? 'var(--color-primary-light)' : 'var(--bg-secondary)',
+                      color: 'var(--text-main)',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -675,9 +698,9 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ defaultReportFormat = 
               <div
                 style={{
                   padding: '0.75rem',
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: 'var(--bg-secondary)',
                   borderRadius: 'var(--radius-sm)',
-                  border: '1px solid #E2E8F0',
+                  border: '1px solid var(--border-color)',
                   fontSize: '0.75rem',
                   color: 'var(--text-secondary)',
                 }}

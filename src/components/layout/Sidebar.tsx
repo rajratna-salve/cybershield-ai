@@ -19,7 +19,6 @@ import type { PageId } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/useNotifications';
 
-
 interface SidebarProps {
   activePage: PageId;
   onSelectPage: (page: PageId) => void;
@@ -35,6 +34,11 @@ interface NavItem {
   badgeVariant?: 'critical' | 'high' | 'primary';
 }
 
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
   activePage,
   onSelectPage,
@@ -47,22 +51,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
     notificationsLoaded && !notificationsError && unreadCount > 0
       ? String(unreadCount)
       : undefined;
-  const mainNavItems: NavItem[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'events', label: 'Security Events', icon: Activity, badge: 'Live' },
-    { id: 'detection', label: 'Threat Detection', icon: Crosshair },
-    { id: 'intelligence', label: 'Threat Intelligence', icon: Globe2 },
-    { id: 'incidents', label: 'Incidents', icon: AlertTriangle, badge: '7', badgeVariant: 'critical' },
-    { id: 'assistant', label: 'AI Assistant', icon: Sparkles, badge: 'Copilot', badgeVariant: 'primary' },
-    { id: 'alerts', label: 'Alerts', icon: Bell, badge: alertsBadge, badgeVariant: 'high' },
-    { id: 'reports', label: 'Reports', icon: FileText },
-    { id: 'audit', label: 'Audit Logs', icon: ScrollText },
-  ];
 
-  const manageNavItems: NavItem[] = [
-    { id: 'team', label: 'Team & Access', icon: Users },
-    { id: 'integrations', label: 'Integrations', icon: Layers },
-    { id: 'settings', label: 'Settings', icon: Settings },
+  const navGroups: NavGroup[] = [
+    {
+      label: 'Monitor',
+      items: [
+        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { id: 'events', label: 'Security Events', icon: Activity },
+        { id: 'alerts', label: 'Alerts', icon: Bell, badge: alertsBadge, badgeVariant: 'high' },
+      ],
+    },
+    {
+      label: 'Investigate',
+      items: [
+        { id: 'incidents', label: 'Incidents', icon: AlertTriangle },
+        { id: 'detection', label: 'Threat Detection', icon: Crosshair },
+        { id: 'intelligence', label: 'Threat Intelligence', icon: Globe2 },
+        { id: 'assistant', label: 'AI Assistant', icon: Sparkles },
+      ],
+    },
+    {
+      label: 'Govern',
+      items: [
+        { id: 'reports', label: 'Reports', icon: FileText },
+        { id: 'audit', label: 'Audit Logs', icon: ScrollText },
+      ],
+    },
+    {
+      label: 'Admin',
+      items: [
+        { id: 'team', label: 'Team & Access', icon: Users },
+        { id: 'integrations', label: 'Integrations', icon: Layers },
+        { id: 'settings', label: 'Settings', icon: Settings },
+      ],
+    },
   ];
 
   const handleNavClick = (id: PageId) => {
@@ -79,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.4)',
+            backgroundColor: 'var(--backdrop-bg)',
             zIndex: 40,
             display: 'block',
           }}
@@ -90,7 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <aside
         style={{
           width: 'var(--sidebar-width)',
-          backgroundColor: '#FFFFFF',
+          backgroundColor: 'var(--bg-main)',
           borderRight: '1px solid var(--border-color)',
           display: 'flex',
           flexDirection: 'column',
@@ -100,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           left: 0,
           zIndex: 50,
           transform: isOpen ? 'translateX(0)' : undefined,
-          transition: 'transform 200ms ease, width 200ms ease',
+          transition: 'transform 200ms ease, width 200ms ease, background-color 200ms ease',
         }}
         className={`sidebar ${isOpen ? 'sidebar-open' : ''}`}
       >
@@ -120,12 +142,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               width: '36px',
               height: '36px',
               borderRadius: 'var(--radius-md)',
-              background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
+              background: 'linear-gradient(135deg, var(--color-primary) 0%, #1D4ED8 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: '#FFFFFF',
-              boxShadow: '0 2px 4px rgba(37, 99, 235, 0.3)',
+              boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)',
               flexShrink: 0,
             }}
           >
@@ -177,177 +199,118 @@ export const Sidebar: React.FC<SidebarProps> = ({
             padding: '1rem 0.75rem',
             display: 'flex',
             flexDirection: 'column',
-            gap: '1.25rem',
+            gap: '1.15rem',
           }}
         >
-          {/* Main Section */}
-          <div>
-            <div
-              style={{
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                color: 'var(--text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.08em',
-                padding: '0 0.5rem 0.5rem 0.5rem',
-              }}
-            >
-              Security Operations
-            </div>
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-              {mainNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activePage === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => handleNavClick(item.id)}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0.55rem 0.75rem',
-                      borderRadius: 'var(--radius-md)',
-                      border: 'none',
-                      background: isActive ? 'var(--color-primary-light)' : 'transparent',
-                      color: isActive ? 'var(--color-primary)' : 'var(--text-secondary)',
-                      fontFamily: 'var(--font-sans)',
-                      fontSize: '0.84rem',
-                      fontWeight: isActive ? 600 : 500,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      transition: 'all var(--transition-fast)',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isActive) {
-                        e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
-                        e.currentTarget.style.color = 'var(--text-main)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!isActive) {
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                        e.currentTarget.style.color = 'var(--text-secondary)';
-                      }
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <Icon
-                        size={17}
-                        strokeWidth={isActive ? 2.3 : 1.9}
-                        color={isActive ? 'var(--color-primary)' : 'currentColor'}
-                      />
-                      <span>{item.label}</span>
-                    </div>
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              <div
+                style={{
+                  fontSize: '0.675rem',
+                  fontWeight: 700,
+                  color: 'var(--text-muted)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.08em',
+                  padding: '0 0.65rem 0.4rem 0.65rem',
+                }}
+              >
+                {group.label}
+              </div>
+              <nav
+                aria-label={group.label}
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}
+              >
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activePage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNavClick(item.id)}
+                      aria-current={isActive ? 'page' : undefined}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '0.52rem 0.7rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: 'none',
+                        background: isActive ? 'var(--color-primary-light)' : 'transparent',
+                        color: isActive ? 'var(--color-primary)' : 'var(--text-secondary)',
+                        fontFamily: 'var(--font-sans)',
+                        fontSize: '0.84rem',
+                        fontWeight: isActive ? 600 : 500,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        transition: 'all var(--transition-fast)',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isActive) {
+                          e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
+                          e.currentTarget.style.color = 'var(--text-main)';
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isActive) {
+                          e.currentTarget.style.backgroundColor = 'transparent';
+                          e.currentTarget.style.color = 'var(--text-secondary)';
+                        }
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                        <Icon
+                          size={17}
+                          strokeWidth={isActive ? 2.3 : 1.9}
+                          color={isActive ? 'var(--color-primary)' : 'currentColor'}
+                        />
+                        <span>{item.label}</span>
+                      </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                      {item.badge && (
-                        <span
-                          style={{
-                            fontSize: '0.65rem',
-                            fontWeight: 700,
-                            padding: '0.1rem 0.4rem',
-                            borderRadius: 'var(--radius-full)',
-                            backgroundColor:
-                              item.badgeVariant === 'critical'
-                                ? 'var(--severity-critical-bg)'
-                                : item.badgeVariant === 'high'
-                                ? 'var(--severity-high-bg)'
-                                : item.badgeVariant === 'primary'
-                                ? '#DBEAFE'
-                                : 'var(--bg-secondary)',
-                            color:
-                              item.badgeVariant === 'critical'
-                                ? 'var(--severity-critical)'
-                                : item.badgeVariant === 'high'
-                                ? 'var(--severity-high)'
-                                : item.badgeVariant === 'primary'
-                                ? 'var(--color-primary)'
-                                : 'var(--text-secondary)',
-                            border:
-                              item.badgeVariant === 'critical'
-                                ? '1px solid var(--severity-critical-border)'
-                                : '1px solid var(--border-color)',
-                          }}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                      {isActive && <ChevronRight size={14} color="var(--color-primary)" />}
-                    </div>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Platform / Administration Section */}
-          <div>
-            <div
-              style={{
-                fontSize: '0.68rem',
-                fontWeight: 700,
-                color: 'var(--text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.08em',
-                padding: '0 0.5rem 0.5rem 0.5rem',
-              }}
-            >
-              Management
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        {item.badge && (
+                          <span
+                            style={{
+                              fontSize: '0.65rem',
+                              fontWeight: 700,
+                              padding: '0.1rem 0.45rem',
+                              borderRadius: 'var(--radius-full)',
+                              backgroundColor:
+                                item.badgeVariant === 'critical'
+                                  ? 'var(--severity-critical-bg)'
+                                  : item.badgeVariant === 'high'
+                                  ? 'var(--severity-high-bg)'
+                                  : item.badgeVariant === 'primary'
+                                  ? 'var(--color-primary-light)'
+                                  : 'var(--bg-secondary)',
+                              color:
+                                item.badgeVariant === 'critical'
+                                  ? 'var(--severity-critical)'
+                                  : item.badgeVariant === 'high'
+                                  ? 'var(--severity-high)'
+                                  : item.badgeVariant === 'primary'
+                                  ? 'var(--color-primary)'
+                                  : 'var(--text-secondary)',
+                              border:
+                                item.badgeVariant === 'critical'
+                                  ? '1px solid var(--severity-critical-border)'
+                                  : item.badgeVariant === 'high'
+                                  ? '1px solid var(--severity-high-border)'
+                                  : '1px solid var(--border-color)',
+                            }}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                        {isActive && <ChevronRight size={14} color="var(--color-primary)" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-              {manageNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activePage === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => handleNavClick(item.id)}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0.55rem 0.75rem',
-                      borderRadius: 'var(--radius-md)',
-                      border: 'none',
-                      background: isActive ? 'var(--color-primary-light)' : 'transparent',
-                      color: isActive ? 'var(--color-primary)' : 'var(--text-secondary)',
-                      fontFamily: 'var(--font-sans)',
-                      fontSize: '0.84rem',
-                      fontWeight: isActive ? 600 : 500,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      transition: 'all var(--transition-fast)',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isActive) {
-                        e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
-                        e.currentTarget.style.color = 'var(--text-main)';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!isActive) {
-                        e.currentTarget.style.backgroundColor = 'transparent';
-                        e.currentTarget.style.color = 'var(--text-secondary)';
-                      }
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <Icon
-                        size={17}
-                        strokeWidth={isActive ? 2.3 : 1.9}
-                        color={isActive ? 'var(--color-primary)' : 'currentColor'}
-                      />
-                      <span>{item.label}</span>
-                    </div>
-                    {isActive && <ChevronRight size={14} color="var(--color-primary)" />}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+          ))}
         </div>
 
         {/* Footer Identity Preview */}
@@ -366,14 +329,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
               width: '32px',
               height: '32px',
               borderRadius: '50%',
-              backgroundColor: role === 'admin' ? '#EEF2FF' : role === 'security_analyst' ? '#DBEAFE' : '#F1F5F9',
-              color: role === 'admin' ? '#4F46E5' : role === 'security_analyst' ? 'var(--color-primary)' : '#475569',
+              backgroundColor:
+                role === 'admin'
+                  ? 'var(--accent-indigo-bg)'
+                  : role === 'security_analyst'
+                  ? 'var(--color-primary-light)'
+                  : 'var(--bg-hover)',
+              color:
+                role === 'admin'
+                  ? 'var(--accent-indigo)'
+                  : role === 'security_analyst'
+                  ? 'var(--color-primary)'
+                  : 'var(--text-secondary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontWeight: 700,
               fontSize: '0.75rem',
-              border: role === 'admin' ? '1px solid #C7D2FE' : role === 'security_analyst' ? '1px solid var(--color-primary-border)' : '1px solid var(--border-color)',
+              border:
+                role === 'admin'
+                  ? '1px solid var(--accent-indigo-border)'
+                  : role === 'security_analyst'
+                  ? '1px solid var(--color-primary-border)'
+                  : '1px solid var(--border-color)',
+              flexShrink: 0,
             }}
           >
             {(user?.fullName || user?.username || 'R').charAt(0).toUpperCase()}
@@ -394,16 +373,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span
               style={{
                 fontSize: '0.685rem',
-                color: role === 'admin' ? '#4F46E5' : 'var(--text-secondary)',
+                color: role === 'admin' ? 'var(--accent-indigo)' : 'var(--text-secondary)',
                 fontWeight: role === 'admin' ? 600 : 500,
                 whiteSpace: 'nowrap',
               }}
             >
-              {role === 'admin' ? 'Administrator' : role === 'security_analyst' ? 'Security Analyst' : 'Viewer (Read-Only)'}
+              {role === 'admin'
+                ? 'Administrator'
+                : role === 'security_analyst'
+                ? 'Security Analyst'
+                : 'Viewer (Read-Only)'}
             </span>
           </div>
         </div>
-
       </aside>
     </>
   );

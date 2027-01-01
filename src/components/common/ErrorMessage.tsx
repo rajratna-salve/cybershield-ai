@@ -27,8 +27,8 @@ export const ErrorMessage: React.FC<ErrorMessageProps> = ({
         textAlign: 'center',
         minHeight,
         padding: '2.5rem 1.5rem',
-        backgroundColor: '#FEF2F2',
-        borderColor: '#FECACA',
+        backgroundColor: 'var(--color-danger-bg)',
+        borderColor: 'var(--color-danger-border)',
         gap: '0.85rem',
       }}
       role="alert"
@@ -38,7 +38,7 @@ export const ErrorMessage: React.FC<ErrorMessageProps> = ({
           width: '44px',
           height: '44px',
           borderRadius: '50%',
-          backgroundColor: '#FEE2E2',
+          backgroundColor: 'var(--color-danger-bg)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -53,13 +53,13 @@ export const ErrorMessage: React.FC<ErrorMessageProps> = ({
           style={{
             fontSize: '1rem',
             fontWeight: 700,
-            color: '#991B1B',
+            color: 'var(--color-danger-text)',
             marginBottom: '0.25rem',
           }}
         >
           {title}
         </h3>
-        <p style={{ fontSize: '0.825rem', color: '#B91C1C', lineHeight: 1.5 }}>
+        <p style={{ fontSize: '0.825rem', color: 'var(--color-danger-text)', lineHeight: 1.5 }}>
           {message}
         </p>
         {details && (
@@ -67,11 +67,11 @@ export const ErrorMessage: React.FC<ErrorMessageProps> = ({
             style={{
               marginTop: '0.5rem',
               padding: '0.5rem 0.75rem',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #FECACA',
+              backgroundColor: 'var(--bg-main)',
+              border: '1px solid var(--color-danger-border)',
               borderRadius: 'var(--radius-sm)',
               fontSize: '0.725rem',
-              color: '#7F1D1D',
+              color: 'var(--color-danger-text)',
               textAlign: 'left',
               overflowX: 'auto',
             }}
@@ -86,9 +86,9 @@ export const ErrorMessage: React.FC<ErrorMessageProps> = ({
           onClick={onRetry}
           className="btn btn-secondary btn-sm"
           style={{
-            borderColor: '#FCA5A5',
-            backgroundColor: '#FFFFFF',
-            color: '#991B1B',
+            borderColor: 'var(--color-danger-border)',
+            backgroundColor: 'var(--bg-main)',
+            color: 'var(--color-danger-text)',
             marginTop: '0.25rem',
           }}
         >

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspens
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { NotificationDrawer } from '../common/NotificationDrawer';
+import { CopilotDrawer } from '../common/CopilotDrawer';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
 import {
   createGlobalSearchController,
@@ -294,6 +295,9 @@ const AuthenticatedShell: React.FC = () => {
         onClose={() => setNotificationsOpen(false)}
         onNavigate={handleNavigate}
       />
+
+      {/* Global SOC Copilot Floating Trigger & Drawer */}
+      <CopilotDrawer onNavigate={handleNavigate} />
     </div>
   );
 };

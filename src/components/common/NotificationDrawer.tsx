@@ -92,7 +92,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           width: '100%',
           maxWidth: '440px',
           height: '100%',
-          backgroundColor: '#FFFFFF',
+          backgroundColor: 'var(--bg-main)',
           boxShadow: 'var(--shadow-lg)',
           display: 'flex',
           flexDirection: 'column',
@@ -134,7 +134,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 width: '32px',
                 height: '32px',
                 border: '1px solid var(--border-color)',
-                background: '#FFFFFF',
+                background: 'var(--bg-main)',
               }}
             >
               <RefreshCw
@@ -163,7 +163,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         <div
           style={{
             padding: '0.55rem 1.5rem',
-            backgroundColor: '#F8FAFC',
+            backgroundColor: 'var(--bg-secondary)',
             borderBottom: '1px solid var(--border-color)',
             fontSize: '0.72rem',
             color: 'var(--text-secondary)',
@@ -178,10 +178,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             style={{
               margin: '0.75rem 1rem 0',
               padding: '0.65rem 0.85rem',
-              backgroundColor: '#FEF2F2',
-              border: '1px solid #FECACA',
+              backgroundColor: 'var(--color-danger-bg)',
+              border: '1px solid var(--color-danger-border)',
               borderRadius: 'var(--radius-md)',
-              color: '#991B1B',
+              color: 'var(--color-danger-text)',
               fontSize: '0.78rem',
               display: 'flex',
               alignItems: 'center',
@@ -200,7 +200,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 border: 'none',
                 background: 'transparent',
                 cursor: 'pointer',
-                color: '#991B1B',
+                color: 'var(--color-danger-text)',
                 padding: 0,
               }}
               aria-label="Dismiss error"
@@ -215,10 +215,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             style={{
               margin: '0.75rem 1rem 0',
               padding: '0.65rem 0.85rem',
-              backgroundColor: '#F0FDF4',
-              border: '1px solid #BBF7D0',
+              backgroundColor: 'var(--color-success-bg)',
+              border: '1px solid var(--color-success-border)',
               borderRadius: 'var(--radius-md)',
-              color: '#166534',
+              color: 'var(--color-success-text)',
               fontSize: '0.78rem',
               display: 'flex',
               alignItems: 'center',
@@ -237,7 +237,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 border: 'none',
                 background: 'transparent',
                 cursor: 'pointer',
-                color: '#166534',
+                color: 'var(--color-success-text)',
                 padding: 0,
               }}
               aria-label="Dismiss notice"
@@ -288,7 +288,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                       padding: '1rem',
                       borderRadius: 'var(--radius-md)',
                       border: '1px solid var(--border-color)',
-                      backgroundColor: isActive ? 'var(--bg-secondary)' : '#FFFFFF',
+                      backgroundColor: isActive ? 'var(--bg-secondary)' : 'var(--bg-main)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.45rem',
@@ -352,7 +352,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                       <div
                         style={{
                           fontSize: '0.72rem',
-                          color: '#B45309',
+                          color: 'var(--color-warning-text)',
                           display: 'flex',
                           alignItems: 'center',
                           gap: '0.3rem',
@@ -371,8 +371,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           marginTop: '0.4rem',
                           padding: '0.65rem',
                           borderRadius: 'var(--radius-sm)',
-                          backgroundColor: '#FFFBEB',
-                          border: '1px solid #FDE68A',
+                          backgroundColor: 'var(--color-warning-bg)',
+                          border: '1px solid var(--color-warning-border)',
                           display: 'flex',
                           flexDirection: 'column',
                           gap: '0.45rem',
@@ -403,7 +403,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         <input
                           type="text"
                           className="input"
-                          style={{ fontSize: '0.76rem', backgroundColor: '#FFFFFF' }}
+                          style={{ fontSize: '0.76rem', backgroundColor: 'var(--bg-main)' }}
                           placeholder="Justification (min 3 chars)..."
                           value={silenceReason}
                           onChange={(e) => setSilenceReason(e.target.value)}
@@ -485,7 +485,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                           <span
                             style={{
                               fontSize: '0.75rem',
-                              color: '#B45309',
+                              color: 'var(--color-warning-text)',
                               fontWeight: 600,
                             }}
                           >

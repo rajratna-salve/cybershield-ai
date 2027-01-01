@@ -21,8 +21,9 @@ import {
 } from 'lucide-react';
 import { apiClient, ApiClientError } from '../api/client';
 import { DemoNotice } from '../components/common/DemoNotice';
+import { ErrorMessage } from '../components/common/ErrorMessage';
+import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { Modal } from '../components/common/Modal';
-import { MOCK_INTEGRATIONS } from '../data/mockData';
 import type {
   ConnectorApiResponse,
   ConnectorCategory,
@@ -108,51 +109,20 @@ export const IntegrationsPage: React.FC = () => {
       });
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      // Fallback to mock data if API is unreachable
-      const fallbackItems: ConnectorApiResponse[] = MOCK_INTEGRATIONS.map((m) => {
-        const catStr = String(m.category).toLowerCase();
-        const cat: ConnectorCategory = catStr.includes('cloud')
-          ? 'cloud'
-          : catStr.includes('identity')
-          ? 'identity'
-          : catStr.includes('endpoint')
-          ? 'edr'
-          : 'network';
-        const connType: ConnectorType =
-          cat === 'cloud'
-            ? 'aws_cloudtrail'
-            : cat === 'identity'
-            ? 'okta'
-            : cat === 'edr'
-            ? 'crowdstrike'
-            : 'syslog';
-        return {
-          id: m.id,
-          name: m.name,
-          connector_type: connType,
-          category: cat,
-          status: m.status as ConnectorStatus,
-          description: m.description,
-          config: m.configKey,
-          events_ingested_count: 50000,
-          events_per_sec: m.eventsPerSec,
-          last_heartbeat_at: new Date().toISOString(),
-          last_event_at: new Date().toISOString(),
-          created_by: 'System Seed',
-          created_role: 'admin',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
-      });
-      setConnectors(fallbackItems);
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to reach backend connectors API (/api/connectors).';
+      setError(msg);
+      setConnectors([]);
       setSummary({
-        total: fallbackItems.length,
-        connected_count: fallbackItems.filter((i) => i.status === 'connected').length,
+        total: 0,
+        connected_count: 0,
         degraded_count: 0,
-        disconnected_count: fallbackItems.filter((i) => i.status !== 'connected').length,
+        disconnected_count: 0,
         error_count: 0,
-        total_events_ingested: 250000,
-        total_events_per_sec: fallbackItems.reduce((acc, i) => acc + i.events_per_sec, 0),
+        total_events_ingested: 0,
+        total_events_per_sec: 0,
       });
     } finally {
       setIsLoading(false);
@@ -321,12 +291,12 @@ export const IntegrationsPage: React.FC = () => {
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Active Connectors</span>
-            <Radio size={16} color="#2563EB" />
+            <Radio size={16} color="var(--color-primary)" />
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: 'var(--text-primary)' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: 'var(--text-main)' }}>
             {summary.connected_count} <span style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)' }}>/ {summary.total}</span>
           </div>
-          <div style={{ fontSize: '0.75rem', color: '#16A34A', fontWeight: 600, marginTop: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--color-success)', fontWeight: 600, marginTop: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
             <CheckCircle2 size={13} /> {summary.connected_count} streams healthy
           </div>
         </div>
@@ -334,9 +304,9 @@ export const IntegrationsPage: React.FC = () => {
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Throughput Rate</span>
-            <Activity size={16} color="#10B981" />
+            <Activity size={16} color="var(--color-emerald)" />
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: '#10B981' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: 'var(--color-emerald)' }}>
             {summary.total_events_per_sec.toLocaleString()} <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>EPS</span>
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
@@ -347,9 +317,9 @@ export const IntegrationsPage: React.FC = () => {
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Telemetry Ingested</span>
-            <Database size={16} color="#8B5CF6" />
+            <Database size={16} color="var(--accent-indigo)" />
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: '#8B5CF6' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: 'var(--accent-indigo)' }}>
             {summary.total_events_ingested.toLocaleString()}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
@@ -360,9 +330,9 @@ export const IntegrationsPage: React.FC = () => {
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>Stream Health</span>
-            <CheckCircle2 size={16} color="#16A34A" />
+            <CheckCircle2 size={16} color="var(--color-success)" />
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: summary.error_count > 0 ? '#DC2626' : '#16A34A' }}>
+          <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.4rem', color: summary.error_count > 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>
             {summary.error_count === 0 && summary.degraded_count === 0 ? '100%' : `${Math.round((summary.connected_count / (summary.total || 1)) * 100)}%`}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
@@ -373,21 +343,23 @@ export const IntegrationsPage: React.FC = () => {
 
       {/* Action / Notification Banner */}
       {successBanner && (
-        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 'var(--radius-md)', color: '#065F46', fontSize: '0.825rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div role="status" style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--color-emerald-bg)', border: '1px solid var(--color-emerald-border)', borderRadius: 'var(--radius-md)', color: 'var(--color-success-text)', fontSize: '0.825rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Check size={16} />
           <span>{successBanner}</span>
         </div>
       )}
 
       {error && (
-        <div style={{ padding: '0.75rem 1rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', color: '#991B1B', fontSize: '0.825rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+        <div role="alert" style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--color-danger-bg)', border: '1px solid var(--color-danger-border)', borderRadius: 'var(--radius-md)', color: 'var(--color-danger-text)', fontSize: '0.825rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <XCircle size={16} />
             <span>{error}</span>
           </div>
           <button
+            type="button"
+            aria-label="Dismiss error"
             onClick={() => setError(null)}
-            style={{ padding: '0.1rem 0.4rem', border: 'none', background: 'transparent', cursor: 'pointer', color: '#991B1B', fontSize: '0.9rem' }}
+            style={{ padding: '0.1rem 0.4rem', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--color-danger-text)', fontSize: '0.9rem' }}
           >
             ✕
           </button>
@@ -411,7 +383,20 @@ export const IntegrationsPage: React.FC = () => {
             ))}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <select
+              className="select"
+              style={{ width: '150px' }}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter connectors by status"
+            >
+              <option value="all">All Statuses</option>
+              <option value="connected">Connected</option>
+              <option value="degraded">Degraded</option>
+              <option value="disconnected">Disconnected</option>
+              <option value="error">Error</option>
+            </select>
             <button
               onClick={fetchConnectors}
               disabled={isLoading}
@@ -434,10 +419,13 @@ export const IntegrationsPage: React.FC = () => {
 
       {/* Connectors Grid */}
       {isLoading && connectors.length === 0 ? (
-        <div className="card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-          <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.75rem auto' }} />
-          <p style={{ margin: 0 }}>Loading telemetry connectors from database...</p>
-        </div>
+        <LoadingSpinner message="Loading telemetry connectors from database..." />
+      ) : error && connectors.length === 0 ? (
+        <ErrorMessage
+          title="Unable to Load Connectors"
+          message={error}
+          onRetry={fetchConnectors}
+        />
       ) : connectors.length === 0 ? (
         <div className="card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
           <Radio size={32} style={{ margin: '0 auto 0.75rem auto', opacity: 0.5 }} />
@@ -462,10 +450,10 @@ export const IntegrationsPage: React.FC = () => {
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   borderTop: isConnected
-                    ? '3px solid #10B981'
+                    ? '3px solid var(--color-emerald)'
                     : isDegraded
-                    ? '3px solid #F59E0B'
-                    : '3px solid #94A3B8',
+                    ? '3px solid var(--color-warning)'
+                    : '3px solid var(--border-hover)',
                   transition: 'transform 0.15s ease, box-shadow 0.15s ease',
                 }}
               >
@@ -510,9 +498,9 @@ export const IntegrationsPage: React.FC = () => {
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid',
-                        backgroundColor: isConnected ? '#ECFDF5' : isDegraded ? '#FFFBEB' : '#F1F5F9',
-                        color: isConnected ? '#16A34A' : isDegraded ? '#D97706' : '#64748B',
-                        borderColor: isConnected ? '#A7F3D0' : isDegraded ? '#FDE68A' : '#E2E8F0',
+                        backgroundColor: isConnected ? 'var(--color-emerald-bg)' : isDegraded ? 'var(--color-warning-bg)' : 'var(--bg-hover)',
+                        color: isConnected ? 'var(--color-success)' : isDegraded ? 'var(--color-warning)' : 'var(--text-muted)',
+                        borderColor: isConnected ? 'var(--color-emerald-border)' : isDegraded ? 'var(--color-warning-border)' : 'var(--border-color)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '0.35rem',
@@ -549,7 +537,7 @@ export const IntegrationsPage: React.FC = () => {
                   >
                     <div>
                       <div style={{ color: 'var(--text-muted)', fontSize: '0.675rem' }}>Throughput</div>
-                      <strong style={{ color: '#10B981' }}>{item.events_per_sec.toLocaleString()} EPS</strong>
+                      <strong style={{ color: 'var(--color-emerald)' }}>{item.events_per_sec.toLocaleString()} EPS</strong>
                     </div>
                     <div>
                       <div style={{ color: 'var(--text-muted)', fontSize: '0.675rem' }}>Ingested Total</div>
@@ -614,7 +602,7 @@ export const IntegrationsPage: React.FC = () => {
                       <button
                         onClick={() => setDeleteConfirmId(item.id)}
                         className="btn btn-secondary btn-sm"
-                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.725rem', color: '#DC2626' }}
+                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.725rem', color: 'var(--color-danger)' }}
                         title="Decommission connector (Admin only)"
                       >
                         <Trash2 size={12} />
@@ -641,9 +629,9 @@ export const IntegrationsPage: React.FC = () => {
               style={{
                 padding: '1rem',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: testResult.status === 'success' ? '#ECFDF5' : '#FEF2F2',
-                border: testResult.status === 'success' ? '1px solid #A7F3D0' : '1px solid #FECACA',
-                color: testResult.status === 'success' ? '#065F46' : '#991B1B',
+                backgroundColor: testResult.status === 'success' ? 'var(--color-emerald-bg)' : 'var(--color-danger-bg)',
+                border: testResult.status === 'success' ? '1px solid var(--color-emerald-border)' : '1px solid var(--color-danger-border)',
+                color: testResult.status === 'success' ? 'var(--color-success-text)' : 'var(--color-danger-text)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.75rem',
@@ -663,7 +651,7 @@ export const IntegrationsPage: React.FC = () => {
             <div className="grid-2">
               <div className="card" style={{ padding: '0.75rem' }}>
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Simulated Check Duration</span>
-                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#2563EB', marginTop: '0.25rem' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '0.25rem' }}>
                   {testResult.latency_ms} ms
                 </div>
               </div>
@@ -932,7 +920,7 @@ export const IntegrationsPage: React.FC = () => {
           subtitle="Admin Authorization Required"
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ padding: '1rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 'var(--radius-md)', color: '#991B1B', fontSize: '0.825rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ padding: '1rem', backgroundColor: 'var(--color-danger-bg)', border: '1px solid var(--color-danger-border)', borderRadius: 'var(--radius-md)', color: 'var(--color-danger-text)', fontSize: '0.825rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <AlertTriangle size={24} />
               <div>
                 <strong>Warning: Irreversible Decommissioning</strong>
