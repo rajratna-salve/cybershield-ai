@@ -48,6 +48,10 @@ from app.services.mailer import (
     build_password_reset_email,
     send_password_reset_email,
 )
+from app.services.rate_limit import (
+    forgot_password_rate_limiter,
+    login_rate_limiter,
+)
 
 from app.services.detection import compute_audit_hash
 from app.utils import get_client_ip
@@ -168,6 +172,15 @@ def login(
     Logs authentication success or failure to the audit trail.
     """
     identifier = payload.username.strip().lower()
+    ip = get_client_ip(request)
+    if settings.RATE_LIMIT_ENABLED:
+        login_rate_limiter.max_requests = settings.LOGIN_RATE_LIMIT_MAX
+        login_rate_limiter.window_seconds = settings.LOGIN_RATE_LIMIT_WINDOW_SECONDS
+        login_rate_limiter.check(
+            f"login:{ip}:{identifier}",
+            detail="Too many login attempts. Please wait before trying again.",
+        )
+
     user = (
         db.execute(
             select(User).where(
@@ -182,7 +195,6 @@ def login(
     )
 
     now = datetime.now(timezone.utc)
-    ip = get_client_ip(request)
 
     # Verify password safely
     is_valid = user is not None and verify_password(payload.password, user.hashed_password)
@@ -341,6 +353,16 @@ def forgot_password(
     Returns a generic 200 message whether or not the email exists to prevent
     account enumeration. Fails explicitly with 503 if SMTP is not configured.
     """
+    normalized_email = payload.email.strip().lower()
+    ip = get_client_ip(request)
+    if settings.RATE_LIMIT_ENABLED:
+        forgot_password_rate_limiter.max_requests = settings.FORGOT_PASSWORD_RATE_LIMIT_MAX
+        forgot_password_rate_limiter.window_seconds = settings.FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS
+        forgot_password_rate_limiter.check(
+            f"forgot:{ip}:{normalized_email}",
+            detail="Too many password reset requests. Please wait before trying again.",
+        )
+
     if not settings.is_demo_email_mode and not settings.is_smtp_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -352,7 +374,6 @@ def forgot_password(
         if settings.is_demo_email_mode
         else "If an active account matches that email address, a password reset link has been sent."
     )
-    normalized_email = payload.email.strip().lower()
     user = (
         db.execute(select(User).where(func.lower(User.email) == normalized_email))
         .scalars()

@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     INVITE_TOKEN_EXPIRE_HOURS: int = 72
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Authentication Rate Limiting (requests per sliding window)
+    RATE_LIMIT_ENABLED: bool = True
+    LOGIN_RATE_LIMIT_MAX: int = 10
+    LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    FORGOT_PASSWORD_RATE_LIMIT_MAX: int = 5
+    FORGOT_PASSWORD_RATE_LIMIT_WINDOW_SECONDS: int = 300
+
     # Gmail / SMTP Email Delivery Configuration (configure locally in untracked backend/.env)
     DEMO_EMAIL_MODE: bool = False
     SMTP_HOST: str = ""
@@ -104,7 +111,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
-        """Enforces that production deployments never run with default or low-entropy secrets."""
+        """Enforces strict security invariants when running in production."""
         if self.ENVIRONMENT.lower() == "production":
             if (
                 self.JWT_SECRET_KEY == "cybershield-insecure-dev-secret-key-change-in-prod-2026"
@@ -113,6 +120,25 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Insecure JWT_SECRET_KEY configured for production environment. "
                     "Production deployments must configure a distinct cryptographically random secret of at least 32 characters."
+                )
+
+            if self.DEMO_EMAIL_MODE:
+                raise ValueError(
+                    "DEMO_EMAIL_MODE cannot be enabled in production environment."
+                )
+
+            for origin in self.CORS_ORIGINS:
+                cleaned = origin.strip()
+                if not cleaned or "*" in cleaned:
+                    raise ValueError(
+                        "Unsafe wildcard or empty CORS_ORIGINS configured for production environment "
+                        "with credentials enabled. Specify explicit HTTPS origin(s)."
+                    )
+        else:
+            # Even outside production, wildcard origins with allow_credentials=True are unsafe
+            if any("*" in origin for origin in self.CORS_ORIGINS):
+                raise ValueError(
+                    "Wildcard '*' is not allowed in CORS_ORIGINS when allow_credentials=True."
                 )
         return self
 

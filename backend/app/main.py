@@ -45,6 +45,8 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 # Application factory
 # ---------------------------------------------------------------------------
+_IS_PRODUCTION = settings.ENVIRONMENT.lower() == "production"
+
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
@@ -52,10 +54,28 @@ app = FastAPI(
         "CyberShield AI backend — Security event ingestion, deterministic "
         "threat detection, incident management, and audit trail APIs."
     ),
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if _IS_PRODUCTION else "/docs",
+    redoc_url=None if _IS_PRODUCTION else "/redoc",
+    openapi_url=None if _IS_PRODUCTION else "/openapi.json",
     lifespan=lifespan,
 )
+
+
+# ---------------------------------------------------------------------------
+# HTTP Security Response Headers
+# ---------------------------------------------------------------------------
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if settings.ENVIRONMENT.lower() == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 # ---------------------------------------------------------------------------
 # CORS — allow the Vite dev server (port 5173) and production origins

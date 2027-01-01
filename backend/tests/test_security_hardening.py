@@ -186,20 +186,24 @@ class TestAuthenticationHardening:
         """Settings validator must reject default or short JWT secrets when ENVIRONMENT=production."""
         with pytest.raises(ValueError, match="Insecure JWT_SECRET_KEY"):
             Settings(
+                _env_file=None,
                 ENVIRONMENT="production",
                 JWT_SECRET_KEY="cybershield-insecure-dev-secret-key-change-in-prod-2026",
             )
 
         with pytest.raises(ValueError, match="Insecure JWT_SECRET_KEY"):
             Settings(
+                _env_file=None,
                 ENVIRONMENT="production",
                 JWT_SECRET_KEY="short-secret-key",
             )
 
         # Valid high-entropy secret succeeds in production
         valid_settings = Settings(
+            _env_file=None,
             ENVIRONMENT="production",
             JWT_SECRET_KEY="a" * 64,
+            DEMO_EMAIL_MODE=False,
         )
         assert valid_settings.ENVIRONMENT == "production"
 
