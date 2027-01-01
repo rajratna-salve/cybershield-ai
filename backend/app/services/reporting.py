@@ -223,7 +223,7 @@ class ReportGenerator:
                     ts_norm = (
                         log.timestamp.replace(tzinfo=timezone.utc)
                         if log.timestamp.tzinfo is None
-                        else log.timestamp
+                        else log.timestamp.astimezone(timezone.utc)
                     )
                     ts_iso = ts_norm.isoformat()
                 else:

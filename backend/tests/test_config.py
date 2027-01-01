@@ -54,14 +54,15 @@ class TestDatabasePathResolution:
 
     def test_in_memory_and_non_sqlite_urls_are_preserved(self, monkeypatch):
         cases = [
-            "sqlite://",
-            "sqlite:///:memory:",
-            "postgresql://user:pass@localhost:5432/cybershield",
-            "mysql+pymysql://user:pass@db.internal/cybershield",
+            ("sqlite://", "sqlite://"),
+            ("sqlite:///:memory:", "sqlite:///:memory:"),
+            ("postgresql://user:pass@localhost:5432/cybershield", "postgresql+psycopg://user:pass@localhost:5432/cybershield"),
+            ("postgresql+psycopg://user:pass@localhost:5432/cybershield", "postgresql+psycopg://user:pass@localhost:5432/cybershield"),
+            ("mysql+pymysql://user:pass@db.internal/cybershield", "mysql+pymysql://user:pass@db.internal/cybershield"),
         ]
-        for url in cases:
-            monkeypatch.setenv("DATABASE_URL", url)
-            assert Settings(_env_file=None).DATABASE_URL == url
+        for raw_url, expected_url in cases:
+            monkeypatch.setenv("DATABASE_URL", raw_url)
+            assert Settings(_env_file=None).DATABASE_URL == expected_url
 
     def test_absolute_sqlite_path_is_preserved(self, tmp_path):
         abs_db = (tmp_path / "isolated.db").resolve()

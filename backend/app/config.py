@@ -11,10 +11,18 @@ ENV_FILES = (REPO_ROOT / ".env", BACKEND_DIR / ".env")
 
 
 def resolve_database_url(database_url: str, base_dir: Path = BACKEND_DIR) -> str:
-    """Resolve relative SQLite file URLs deterministically against base_dir.
+    """Normalize SQLite relative paths and PostgreSQL URLs to psycopg 3 dialect.
 
-    Preserves in-memory SQLite URLs, absolute SQLite paths, and non-SQLite URLs.
+    - Converts legacy `postgres://` and plain `postgresql://` URLs to `postgresql+psycopg://`.
+    - Preserves `postgresql+psycopg://` URLs and other non-SQLite URLs.
+    - Resolves relative SQLite file URLs deterministically against base_dir.
+    - Preserves in-memory SQLite URLs and absolute SQLite paths.
     """
+    if database_url.startswith("postgres://"):
+        return "postgresql+psycopg://" + database_url[len("postgres://"):]
+    if database_url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + database_url[len("postgresql://"):]
+
     prefix = "sqlite:///"
     if not database_url.startswith(prefix):
         return database_url
@@ -48,6 +56,9 @@ class Settings(BaseSettings):
 
     # Database configuration (defaults to absolute backend/cybershield.db, swappable for PostgreSQL)
     DATABASE_URL: str = DEFAULT_DATABASE_URL
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    DB_POOL_RECYCLE: int = 1800
 
     # CORS origins permitted to communicate with backend
     CORS_ORIGINS: List[str] = [
